@@ -1,23 +1,31 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
+  AlertCircle,
   Bell,
   BellOff,
   Bookmark,
   BookOpen,
   Bug,
   CheckCheck,
+  Cloud,
+  CloudDrizzle,
+  CloudLightning,
+  CloudMoon,
   CloudRain,
   CloudSun,
   Droplets,
   FlaskConical,
   Gauge,
   Landmark,
+  Loader2,
+  Locate,
+  Moon,
   Search,
   ShoppingBag,
+  Sun,
   Sunrise,
   Sunset,
-  Sun,
   Wind,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -38,7 +46,15 @@ import {
 } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { EmptyState, PageHeader, SectionCard, StatusBadge } from "@/components/skl/common";
+import {
+  EmptyState,
+  ErrorState,
+  LoaderState,
+  PageHeader,
+  SectionCard,
+  StatCard,
+  StatusBadge,
+} from "@/components/skl/common";
 import { useStore } from "@/lib/skl/store";
 import {
   ARTICLES,
@@ -49,6 +65,24 @@ import {
   certProgress,
   officerVerification,
 } from "@/lib/skl/data";
+import {
+  formatDate,
+  formatPercent,
+  formatPrecip,
+  formatTemp,
+  formatTime,
+  formatWind,
+  getWeatherForecast,
+  searchWeatherLocations,
+  type CurrentWeather,
+  type DailyForecast,
+  type GeocodingResult,
+  type HourlyForecast,
+  type WeatherForecastResult,
+  weatherCodeDescription,
+  weatherIconFor,
+  WEATHER_ATTRIBUTION,
+} from "@/lib/skl/weather";
 import { LANGS, t } from "@/lib/skl/i18n";
 
 const typeIcon: Record<string, string> = {
@@ -83,6 +117,24 @@ const NOTIFICATION_TARGET: Record<string, Partial<Record<Role, string>>> = {
     admin: "admin/dashboard",
   },
 };
+
+const WEATHER_ICONS: Record<string, React.ElementType> = {
+  Sun,
+  Moon,
+  CloudSun,
+  CloudMoon,
+  Cloud,
+  Wind,
+  CloudDrizzle,
+  CloudRain,
+  CloudSnow: Cloud,
+  CloudLightning,
+};
+
+function WeatherIcon({ code, isDay, className }: { code: number | null; isDay: number | null; className?: string }) {
+  const Icon = WEATHER_ICONS[weatherIconFor(code, isDay)] || Sun;
+  return <Icon className={className} />;
+}
 
 export function NotificationsPage({ role }: { role: Role }) {
   const { notifications, markRead, markAllRead } = useStore();
@@ -235,98 +287,272 @@ export function SettingsPage() {
 }
 
 export function WeatherPage() {
-  const w = WEATHER;
-  const cards = [
-    { icon: Droplets, label: "Humidity", value: `${w.humidity}%` },
-    { icon: Wind, label: "Wind", value: `${w.wind} km/h` },
-    { icon: CloudRain, label: "Rain Probability", value: `${w.rain}%` },
-    { icon: Gauge, label: "UV Index", value: `${w.uv} (Moderate)` },
-    { icon: Sunrise, label: "Sunrise", value: w.sunrise },
-    { icon: Sunset, label: "Sunset", value: w.sunset },
-  ];
+  const { t } = useStore();
+  const navigate = useNavigate();
+
+  const [location, setLocation] = useState<{
+    latitude: number;
+    longitude: number;
+    name: string;
+  } | null>(null);
+
+  const [forecast, setForecast] = useState<WeatherForecastResult | null>(null);
+  const [searchResults, setSearchResults] = useState<GeocodingResult[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [geoDenied, setGeoDenied] = useState(false);
+  const [searchLoading, setSearchLoading] = useState(false);
+
+  const DEFAULT_LOCATION = {
+    latitude: 17.6599,
+    longitude: 75.9064,
+    name: "Solapur, Maharashtra, India",
+  };
+
+  const fetchForecast = async (lat: number, lon: number, name: string) => {
+    setLoading(true);
+    setError(null);
+    setForecast(null);
+    setLocation(null);
+    try {
+      const data = await getWeatherForecast(lat, lon, 7);
+      setLocation({ latitude: lat, longitude: lon, name });
+      setForecast(data);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to load weather forecast.";
+      setError(message);
+      toast.error(message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchForecast(DEFAULT_LOCATION.latitude, DEFAULT_LOCATION.longitude, DEFAULT_LOCATION.name);
+  }, []);
+
+  const handleSearch = async (q: string) => {
+    const trimmed = q.trim();
+    if (!trimmed) {
+      setSearchResults([]);
+      return;
+    }
+    setSearchLoading(true);
+    try {
+      const results = await searchWeatherLocations(trimmed);
+      setSearchResults(results);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Location search failed.";
+      setError(message);
+      toast.error(message);
+      setSearchResults([]);
+    } finally {
+      setSearchLoading(false);
+    }
+  };
+
+  const handleUseMyLocation = () => {
+    if (!navigator.geolocation) {
+      setError("Geolocation is not supported by your browser.");
+      return;
+    }
+    setGeoDenied(false);
+    setLoading(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude } = pos.coords;
+        fetchForecast(latitude, longitude, "Current location");
+      },
+      () => {
+        setGeoDenied(true);
+        setLoading(false);
+        setError("Location access denied. Please search for your village or city manually.");
+      },
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  };
+
+  const selectLocation = (result: GeocodingResult) => {
+    const displayName = result.admin1
+      ? `${result.name}, ${result.admin1}, ${result.country}`
+      : `${result.name}, ${result.country}`;
+    setSearchQuery(result.name);
+    setSearchResults([]);
+    fetchForecast(result.latitude, result.longitude, displayName);
+  };
+
+  const hourly24 = forecast?.hourly.slice(0, 24) ?? [];
+  const daily7 = forecast?.daily.slice(0, 7) ?? [];
+  const current = forecast?.current;
+
+  const locationName = location?.name ?? DEFAULT_LOCATION.name;
+
+  if (error && !forecast) {
+    return (
+      <>
+        <PageHeader title={t("Weather Forecast")} breadcrumb={["Dashboard", "Weather"]} />
+        <ErrorState
+          title={t("Unable to load weather")}
+          desc={error}
+          onRetry={() => {
+            setError(null);
+            fetchForecast(
+              DEFAULT_LOCATION.latitude,
+              DEFAULT_LOCATION.longitude,
+              DEFAULT_LOCATION.name,
+            );
+          }}
+        />
+      </>
+    );
+  }
+
   return (
     <>
       <PageHeader
         title={t("Weather Forecast")}
-        subtitle={w.location}
+        subtitle={locationName}
         breadcrumb={["Dashboard", "Weather"]}
       />
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="brand-gradient gap-0 p-6 text-primary-foreground lg:col-span-1">
-          <p className="text-sm text-white/80">{w.location}</p>
-          <div className="mt-3 flex items-center gap-3">
-            <CloudSun className="size-14" />
-            <div>
-              <p className="text-5xl font-bold">{w.temp}°C</p>
-              <p className="text-sm text-white/85">{w.condition}</p>
-            </div>
-          </div>
-          <p className="mt-6 text-xs text-white/75">
-            {t("Updated just now \u2022 Demo weather service")}
-          </p>
-        </Card>
-        <div className="grid gap-3 sm:grid-cols-3 lg:col-span-2">
-          {cards.map((c) => (
-            <Card key={t(c.label)} className="gap-0 p-4">
-              <c.icon className="size-5 text-primary" />
-              <p className="mt-2 text-xs text-muted-foreground">{t(c.label)}</p>
-              <p className="font-semibold">{c.value}</p>
-            </Card>
-          ))}
+
+      <Card className="mb-4 gap-0 p-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <Label className="text-sm font-medium shrink-0">{t("Location")}</Label>
+          <Input
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              handleSearch(e.target.value);
+            }}
+            placeholder={t("Search village, town or district")}
+            className="flex-1 min-w-[200px]"
+          />
+          {searchLoading && <Loader2 className="size-4 animate-spin" />}
+          <Button
+            onClick={handleUseMyLocation}
+            disabled={loading || geoDenied}
+            className="shrink-0"
+          >
+            <Locate className="size-4 mr-2" />
+            {t("Use My Current Location")}
+          </Button>
         </div>
-      </div>
+        {geoDenied && (
+          <div className="mt-3 flex items-start gap-2 text-sm text-muted-foreground">
+            <AlertCircle className="size-4 shrink-0 mt-0.5" />
+            <p>{t("Location permission denied. Search manually above.")}</p>
+          </div>
+        )}
+        {searchResults.length > 0 && !searchLoading && (
+          <div className="mt-3 max-h-48 overflow-y-auto border rounded-lg bg-card">
+            {searchResults.map((r) => (
+              <Button
+                key={`${r.latitude}-${r.longitude}`}
+                variant="ghost"
+                onClick={() => selectLocation(r)}
+                className="w-full text-left text-sm px-3 py-2 hover:bg-pale"
+              >
+                <div className="font-medium">{r.name}</div>
+                <div className="text-xs text-muted-foreground">
+                  {r.admin1 ? `${r.admin1}, ` : ""}{r.country}
+                </div>
+              </Button>
+            ))}
+          </div>
+        )}
+      </Card>
+      {loading && !forecast ? (
+        <LoaderState label={t("Loading weather...")} />
+      ) : forecast && current ? (
+        <>
+          <Card className="brand-gradient gap-0 p-6 text-primary-foreground mb-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <p className="text-sm text-white/80">{locationName}</p>
+              </div>
+              <div className="flex items-center gap-4">
+                <WeatherIcon code={current.weatherCode} isDay={current.isDay} className="size-16" />
+                <div>
+                  <p className="text-5xl font-bold">{formatTemp(current.temperatureC)}</p>
+                  <p className="text-sm text-white/85">{weatherCodeDescription(current.weatherCode)}</p>
+                </div>
+              </div>
+              <div className="flex items-end gap-2">
+                <p className="text-3xl font-bold">{formatTemp(current.feelsLikeC)}</p>
+                <span className="text-sm text-white/70">{t("feels like")}</span>
+              </div>
+            </div>
+            <p className="mt-6 text-xs text-white/70">{t("Weather data by Open-Meteo")}</p>
+          </Card>
+          <div className="grid gap-3 sm:grid-cols-4 lg:grid-cols-6 mb-4">
+            <StatCard icon={Droplets} label={t("Humidity")} value={formatPercent(current.humidityPercent)} />
+            <StatCard icon={Wind} label={t("Wind Speed")} value={formatWind(current.windSpeedKmh)} />
+            {current.windDirectionDegrees !== null && (
+              <StatCard icon={Wind} label={t("Wind Direction")} value={`${Math.round(current.windDirectionDegrees)}°`} />
+            )}
+            <StatCard icon={CloudRain} label={t("Precipitation")} value={formatPrecip(current.precipitationMm)} />
+            <StatCard icon={Sunrise} label={t("Sunrise")} value={formatTime(daily7[0]?.sunrise ?? null)} />
+            <StatCard icon={Sunset} label={t("Sunset")} value={formatTime(daily7[0]?.sunset ?? null)} />
+          </div>
+
+          <SectionCard title={t("Next 24 Hours")} className="mb-4">
+            {hourly24.length === 0 ? (
+              <EmptyState icon={Cloud} title={t("No hourly data")} desc={t("Hourly forecast is not available.")} />
+            ) : (
+              <div className="overflow-x-auto pb-2">
+                <div className="flex gap-2 min-w-full">
+                  {hourly24.map((h) => (
+                    <div key={h.time} className="shrink-0 w-20 flex flex-col items-center gap-2 px-2">
+                      <p className="text-xs text-muted-foreground">{formatTime(h.time)}</p>
+                      <WeatherIcon code={h.weatherCode} isDay={1} className="size-5" />
+                      <p className="text-xs font-semibold">{formatTemp(h.temperatureC)}</p>
+                      <p className="text-[10px] text-muted-foreground">{formatPercent(h.precipitationProbability)}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </SectionCard>
 
       <SectionCard title={t("7-Day Forecast")} className="mt-4">
         <div className="grid gap-3 sm:grid-cols-4 lg:grid-cols-7">
-          {w.forecast.map((f) => (
-            <div key={f.day} className="rounded-xl border bg-card p-3 text-center">
-              <p className="text-sm font-semibold">{f.day}</p>
-              {f.rain > 50 ? (
-                <CloudRain className="mx-auto my-2 size-6 text-primary" />
-              ) : f.rain > 20 ? (
-                <CloudSun className="mx-auto my-2 size-6 text-harvest" />
-              ) : (
-                <Sun className="mx-auto my-2 size-6 text-harvest" />
-              )}
-              <p className="text-sm font-bold">{f.temp}°</p>
-              <p className="text-xs text-muted-foreground">
-                {f.min}° • {f.rain}%
-              </p>
+          {daily7.map((d) => (
+            <div key={d.date} className="rounded-xl border bg-card p-3 text-center">
+              <p className="text-sm font-semibold">{formatDate(d.date)}</p>
+              <WeatherIcon code={d.weatherCode} isDay={1} className="mx-auto my-2 size-6" />
+              <p className="text-sm font-bold">{formatTemp(d.temperatureMaxC)}</p>
+              <p className="text-xs text-muted-foreground">{formatTemp(d.temperatureMinC)} • {formatPercent(d.precipitationProbabilityMax)}</p>
             </div>
           ))}
         </div>
       </SectionCard>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <Card className="gap-0 border-warning/40 bg-warning/10 p-5">
-          <p className="font-semibold text-warning">{t("\u26a0 Farming Advisory")}</p>
-          <p className="mt-2 text-sm">
+        <Card className="gap-0 border bg-card p-5">
+          <p className="font-semibold text-muted-foreground">{t("Planning Note")}</p>
+          <p className="mt-2 text-sm text-muted-foreground">
             {t(
-              "Rain is expected tomorrow evening. Avoid pesticide spraying during the next 24 hours and\n            postpone urea top dressing until the field drains.",
+              "Weather information is intended for planning. Consult your Krushi Adhikari before making crop treatment decisions.",
             )}
           </p>
         </Card>
-        <SectionCard title={t("Crop-specific Recommendations")}>
-          <ul className="space-y-3 text-sm">
-            <li>
-              🌱 <b>{t("Soybean:")}</b> Check for waterlogging in low areas; delay foliar spray by 2
-              days.
-            </li>
-            <li>
-              🌿 <b>{t("Cotton:")}</b>{" "}
-              {t("Install pheromone traps before rainfall to monitor pink bollworm.")}
-            </li>
-            <li>
-              🧅 <b>{t("Onion:")}</b>{" "}
-              {t(
-                "High humidity increases purple blotch risk \u2014 plan a protective spray after rain.",
-              )}
-            </li>
-          </ul>
-        </SectionCard>
+        <div className="col-span-2 flex items-center justify-center py-8">
+          <a
+            href={WEATHER_ATTRIBUTION.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-2 text-xs text-muted-foreground hover:text-primary transition-colors"
+          >
+            <Cloud className="size-3.5" />
+            {WEATHER_ATTRIBUTION.label}
+          </a>
+        </div>
       </div>
     </>
-  );
+  ) : null}
+</>
+);
 }
 
 export function PesticidesPage() {

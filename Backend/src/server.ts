@@ -13,6 +13,7 @@ import officerQueryRoutes from "./routes/officerQueryRoutes.js";
 import officerVerificationRoutes from "./routes/officerVerificationRoutes.js";
 import adminRoutes from "./routes/adminRoutes.js";
 import mediaRoutes from "./routes/mediaRoutes.js";
+import weatherRoutes from "./routes/weatherRoutes.js";
 
 dotenv.config();
 
@@ -41,6 +42,7 @@ app.use("/api/officer", officerVerificationRoutes);
 app.use("/api/officer", officerQueryRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/media", mediaRoutes);
+app.use("/api", weatherRoutes);
 // Serve officer certificate files (generated filenames only, no FS paths).
 app.use("/uploads", express.static(path.resolve(process.cwd(), "uploads")));
 

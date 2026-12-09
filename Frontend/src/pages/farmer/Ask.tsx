@@ -1,9 +1,6 @@
 import { useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { CheckCircle2, Info, Upload, X, ImagePlus } from "lucide-react";
-import { useState } from "react";
-import { useNavigate } from "@tanstack/react-router";
-import { CheckCircle2, Info, Scan } from "lucide-react";
+import { CheckCircle2, Info, Scan, Upload, X, ImagePlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -20,7 +17,7 @@ import {
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { PageHeader, SectionCard } from "@/components/skl/common";
-import { CROPS } from "@/lib/skl/data";
+import { CROPS, STAGES } from "@/lib/skl/data";
 import { QUERY_CATEGORIES } from "@/lib/skl/queries";
 import {
   createFarmerQuery,
@@ -100,15 +97,6 @@ export function ImageUploader({
     }
   };
   const pickFile = () => {
-  images: string[];
-  setImages: (i: string[]) => void;
-}) {
-  const [preview, setPreview] = useState<string | null>(null);
-  const add = () => {
-    if (images.length >= 4) {
-      toast.error("You can upload up to 4 images");
-      return;
-    }
     if (fileInput.current) fileInput.current.click();
   };
   const removeImage = (index: number) => {
@@ -446,12 +434,25 @@ export function AskQuestionPage() {
 
 /** Diagnose Crop form — reused by the combined Crop Help page and the standalone page. */
 export function DiagnoseForm({ onAskExpert }: { onAskExpert: () => void }) {
-  const [images, setImages] = useState<string[]>([]);
+  const [images, setImages] = useState<UploadedImage[]>([]);
   const [crop, setCrop] = useState("Soybean");
   const [stage, setStage] = useState("Vegetative");
   const [symptoms, setSymptoms] = useState("");
   const [result, setResult] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  const run = async () => {
+    if (images.length === 0) {
+      toast.error("Please upload at least one crop image.");
+      return;
+    }
+    setLoading(true);
+    setResult(false);
+    // Simulate preliminary image analysis
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    setResult(true);
+    setLoading(false);
+  };
 
 
 
