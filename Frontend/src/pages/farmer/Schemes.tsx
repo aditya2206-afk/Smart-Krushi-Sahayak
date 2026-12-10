@@ -1,28 +1,37 @@
-import { useState } from "react";
-import { Link, useSearch } from "@tanstack/react-router";
+import { useEffect, useState, type ComponentType } from "react";
+import { Link } from "@tanstack/react-router";
 import {
   Bookmark,
+  Building2,
+  Clock3,
   ExternalLink,
   Landmark,
-  List,
-  Map as MapIcon,
+  LoaderCircle,
   MapPin,
   Navigation,
   Phone,
   Search,
-  Star,
+  LocateFixed,
+  RefreshCw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { EmptyState, PageHeader, SectionCard } from "@/components/skl/common";
+import { EmptyState, PageHeader } from "@/components/skl/common";
 import { useStore } from "@/lib/skl/store";
-import { INPUT_PRODUCTS, SCHEMES, SERVICES } from "@/lib/skl/data";
+import { SCHEMES } from "@/lib/skl/data";
 import { t } from "@/lib/skl/i18n";
+import {
+  getNearbyServices,
+  NearbyServicesError,
+  SERVICE_CATEGORIES,
+  type NearbyService,
+  type ServiceCategory,
+} from "@/lib/skl/nearbyServices";
+import { searchWeatherLocations, type GeocodingResult } from "@/lib/skl/weather";
 
 const FILTERS = [
   "All",
@@ -180,265 +189,567 @@ export function SchemesPage() {
   );
 }
 
-const CATS = [
-  "All",
-  "Krushi Seva Kendra",
-  "Soil Testing Lab",
-  "Seed Store",
-  "Fertilizer Store",
-  "Pesticide Store",
-  "Agriculture Office",
-  "Equipment Rental",
-];
+const RADII = [5, 10, 25] as const;
+type RadiusKm = (typeof RADII)[number];
 
-const RADII: { label: string; km: number }[] = [
-  { label: "3 km", km: 3 },
-  { label: "5 km", km: 5 },
-  { label: "10 km", km: 10 },
-  { label: "All", km: Infinity },
-];
+interface SelectedLocation {
+  label: string;
+  latitude: number;
+  longitude: number;
+  isCurrentLocation: boolean;
+}
 
-const FARMER_LOCATION = "Akluj, Solapur";
+interface NearbyServicesMapProps {
+  services: NearbyService[];
+  location: SelectedLocation;
+  viewCenter: [number, number];
+  radiusKm: number;
+  selectedServiceId: string | null;
+  onSelectService: (service: NearbyService) => void;
+}
 
 export function ServicesPage() {
-  const search = useSearch({ from: "/app/$" }) as { use?: string };
-  const wanted = INPUT_PRODUCTS.find((p) => p.id === search.use);
-  const [cat, setCat] = useState("All");
-  const [radius, setRadius] = useState(5);
-  const [sq, setSq] = useState("");
-  const [stockOnly, setStockOnly] = useState(!!wanted);
+  const [location, setLocation] = useState<SelectedLocation>({
+    label: "Solapur, Maharashtra, India",
+    latitude: 17.6599,
+    longitude: 75.9064,
+    isCurrentLocation: false,
+  });
+  const [radius, setRadius] = useState<RadiusKm>(5);
+  const [category, setCategory] = useState<ServiceCategory>("all");
+  const [services, setServices] = useState<NearbyService[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadErrorStatus, setLoadErrorStatus] = useState<number | null>(null);
+  const [retryAfterUntil, setRetryAfterUntil] = useState<number | null>(null);
+  const [retrySeconds, setRetrySeconds] = useState(0);
+  const [locationQuery, setLocationQuery] = useState("");
+  const [locationResults, setLocationResults] = useState<GeocodingResult[]>([]);
+  const [searchingLocations, setSearchingLocations] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [selectedServiceId, setSelectedServiceId] = useState<string | null>(null);
+  const [viewCenter, setViewCenter] = useState<[number, number]>([17.6599, 75.9064]);
+  const [MapComponent, setMapComponent] = useState<ComponentType<NearbyServicesMapProps> | null>(
+    null,
+  );
+  const [mapLoadError, setMapLoadError] = useState(false);
+  const [mapLoadAttempt, setMapLoadAttempt] = useState(0);
+  const [searchRevision, setSearchRevision] = useState(0);
+  const selectedService = services.find((service) => service.id === selectedServiceId) ?? null;
 
-  const stockingIds = wanted
-    ? INPUT_PRODUCTS.filter((p) => p.id === wanted.id || p.category === wanted.category).map(
-        (p) => p.kendraId,
-      )
-    : [];
+  useEffect(() => {
+    let active = true;
+    import("./NearbyServicesMap")
+      .then(({ NearbyServicesMap }) => {
+        if (active) {
+          setMapComponent(() => NearbyServicesMap);
+          setMapLoadError(false);
+        }
+      })
+      .catch(() => {
+        if (active) setMapLoadError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [mapLoadAttempt]);
 
-  const km = (s: (typeof SERVICES)[number]) => parseFloat(s.distance) || 0;
+  useEffect(() => {
+    const query = locationQuery.trim();
+    if (query.length < 2) {
+      setLocationResults([]);
+      setSearchError(null);
+      setSearchingLocations(false);
+      return;
+    }
 
-  const list = SERVICES.filter(
-    (s) =>
-      (cat === "All" || s.category === cat) &&
-      km(s) <= radius &&
-      (s.name + s.category + s.address).toLowerCase().includes(sq.trim().toLowerCase()) &&
-      (!wanted || !stockOnly || stockingIds.includes(s.id)),
-  ).sort((a, b) => km(a) - km(b));
+    let active = true;
+    const timeout = window.setTimeout(() => {
+      setSearchingLocations(true);
+      setSearchError(null);
+      void searchWeatherLocations(query)
+        .then((results) => {
+          if (active) setLocationResults(results);
+        })
+        .catch((error: unknown) => {
+          if (active) {
+            setSearchError(error instanceof Error ? error.message : "Location search failed.");
+            setLocationResults([]);
+          }
+        })
+        .finally(() => {
+          if (active) setSearchingLocations(false);
+        });
+    }, 300);
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+    };
+  }, [locationQuery]);
 
-  const verifiedCount = list.filter((s) => s.status === "Active").length;
-  const radiusLabel = RADII.find((r) => r.km === radius)?.label ?? "5 km";
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setLoadError(null);
+    setLoadErrorStatus(null);
+    setRetryAfterUntil(null);
+    setSelectedServiceId(null);
+    setServices([]);
+    setViewCenter([location.latitude, location.longitude]);
+
+    const requestDelay = window.setTimeout(() => {
+      void getNearbyServices({
+        latitude: location.latitude,
+        longitude: location.longitude,
+        radiusKm: radius,
+        category,
+        signal: controller.signal,
+      })
+        .then((result) => setServices(result.services))
+        .catch((error: unknown) => {
+          if (error instanceof Error && error.name === "AbortError") return;
+          const serviceError = error instanceof NearbyServicesError ? error : null;
+          const message =
+            serviceError?.statusCode === 429
+              ? "The map data provider is receiving too many requests. Please wait before searching again."
+              : serviceError?.statusCode === 504
+                ? "This search took too long. Try a smaller radius or a specific service category."
+                : serviceError?.statusCode === 502 || serviceError?.statusCode === 503
+                  ? "Nearby services are temporarily unavailable. Please try again later."
+                  : error instanceof Error
+                    ? error.message
+                    : "Nearby services are temporarily unavailable. Please try again later.";
+          setLoadError(message);
+          setLoadErrorStatus(serviceError?.statusCode ?? null);
+          if (
+            (serviceError?.statusCode === 429 || serviceError?.statusCode === 503) &&
+            serviceError.retryAfterSeconds !== null
+          ) {
+            setRetryAfterUntil(Date.now() + serviceError.retryAfterSeconds * 1000);
+          }
+          setServices([]);
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false);
+        });
+    }, 250);
+
+    return () => {
+      window.clearTimeout(requestDelay);
+      controller.abort();
+    };
+  }, [location.latitude, location.longitude, radius, category, searchRevision]);
+
+  useEffect(() => {
+    if (retryAfterUntil === null) {
+      setRetrySeconds(0);
+      return;
+    }
+
+    const updateCountdown = () =>
+      setRetrySeconds(Math.max(0, Math.ceil((retryAfterUntil - Date.now()) / 1000)));
+    updateCountdown();
+    const interval = window.setInterval(updateCountdown, 250);
+    return () => window.clearInterval(interval);
+  }, [retryAfterUntil]);
+
+  const chooseLocation = (result: GeocodingResult) => {
+    const label = [result.name, result.admin1, result.country]
+      .filter((part): part is string => Boolean(part))
+      .join(", ");
+    setLocation({
+      label,
+      latitude: result.latitude,
+      longitude: result.longitude,
+      isCurrentLocation: false,
+    });
+    setViewCenter([result.latitude, result.longitude]);
+    setLocationQuery("");
+    setLocationResults([]);
+    setSearchError(null);
+    setLocationError(null);
+  };
+
+  const useCurrentLocation = () => {
+    setLocationError(null);
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setLocationError(
+        "This browser does not support location access. Search for a location instead.",
+      );
+      return;
+    }
+    if (
+      typeof window !== "undefined" &&
+      !window.isSecureContext &&
+      window.location.hostname !== "localhost"
+    ) {
+      setLocationError(
+        "Current location requires HTTPS on deployed websites. Search for a location instead.",
+      );
+      return;
+    }
+
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const { latitude, longitude } = position.coords;
+        setLocation({
+          label: `Current location (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`,
+          latitude,
+          longitude,
+          isCurrentLocation: true,
+        });
+        setViewCenter([latitude, longitude]);
+        setLocationQuery("");
+        setLocationResults([]);
+        setLocating(false);
+      },
+      (error) => {
+        const message =
+          error.code === error.PERMISSION_DENIED
+            ? "Location permission was denied. You can still search for a location manually."
+            : error.code === error.POSITION_UNAVAILABLE
+              ? "Your location is unavailable right now. Please try again or search manually."
+              : error.code === error.TIMEOUT
+                ? "The location request timed out. Please try again or search manually."
+                : "Could not get your location. Please search manually.";
+        setLocationError(message);
+        setLocating(false);
+      },
+      { enableHighAccuracy: false, timeout: 12_000, maximumAge: 0 },
+    );
+  };
+
+  const categoryLabel = (value: ServiceCategory) =>
+    SERVICE_CATEGORIES.find((item) => item.value === value)?.label ?? value;
 
   return (
     <>
       <PageHeader
-        title={t("Nearby Agriculture Services")}
-        subtitle={t("Krushi Seva Kendras, soil labs, stores and offices around Akluj, Solapur.")}
+        title="Nearby Services"
+        subtitle="Find mapped agricultural markets and essential services around your selected location."
         breadcrumb={["Dashboard", "Nearby Services"]}
       />
 
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Badge variant="secondary" className="gap-1.5 rounded-full px-3 py-1.5 text-xs">
-          <MapPin className="size-3.5" />
-          {radius === Infinity
-            ? `${t("Showing all services near")} ${FARMER_LOCATION}`
-            : `${t("Showing services within")} ${radiusLabel} ${t("of")} ${FARMER_LOCATION}`}
-        </Badge>
-        <Badge className="rounded-full px-3 py-1.5 text-xs">
-          {verifiedCount} {verifiedCount === 1 ? t("Store Available") : t("Stores Available")}
-        </Badge>
-      </div>
-
-      {wanted && (
-        <Card className="mb-4 gap-0 border-primary/40 bg-pale/60 p-4">
-          <p className="text-sm">
-            {t("Showing Kendras that stock")} <strong>{wanted.name}</strong> ({wanted.packSize}) —{" "}
-            {t("prescribed by your Krushi Adhikari")}.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              variant={stockOnly ? "default" : "outline"}
-              className="rounded-full"
-              onClick={() => setStockOnly((v) => !v)}
-            >
-              {stockOnly ? t("Showing in-stock Kendras only") : t("Show in-stock Kendras only")}
-            </Button>
+      <Card className="mb-4 gap-4 p-4">
+        <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
+          <div className="min-w-0">
+            <p className="mb-1 text-xs font-medium text-muted-foreground">Selected location</p>
+            <p className="flex items-start gap-2 text-sm font-semibold">
+              <MapPin className="mt-0.5 size-4 shrink-0 text-forest" />
+              <span className="break-words">{location.label}</span>
+            </p>
           </div>
-        </Card>
-      )}
-      <Card className="mb-4 gap-0 p-4">
+          <Button
+            variant="outline"
+            className="w-full gap-2 md:w-auto"
+            disabled={locating}
+            onClick={useCurrentLocation}
+          >
+            {locating ? (
+              <LoaderCircle className="size-4 animate-spin" />
+            ) : (
+              <LocateFixed className="size-4" />
+            )}
+            {locating ? "Getting location…" : "Use My Current Location"}
+          </Button>
+        </div>
+        {locationError && (
+          <p className="text-sm text-destructive" role="alert">
+            {locationError}
+          </p>
+        )}
+
         <div className="relative">
           <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            value={sq}
-            onChange={(e) => setSq(e.target.value)}
-            placeholder={t("Search stores and services")}
+            value={locationQuery}
+            onChange={(event) => setLocationQuery(event.target.value)}
+            placeholder="Search village, town, district or city"
+            aria-label="Search location"
+            autoComplete="off"
             className="pl-9"
           />
+          {searchingLocations && (
+            <LoaderCircle className="absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />
+          )}
+          {locationResults.length > 0 && (
+            <div className="absolute top-full z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-md border bg-card p-1 shadow-lg">
+              {locationResults.map((result) => (
+                <button
+                  key={`${result.name}-${result.latitude}-${result.longitude}`}
+                  type="button"
+                  className="w-full rounded-sm px-3 py-2 text-left text-sm hover:bg-pale focus:bg-pale focus:outline-none"
+                  onClick={() => chooseLocation(result)}
+                >
+                  <span className="block font-medium">{result.name}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {[result.admin1, result.country].filter(Boolean).join(", ")}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+          {searchError && (
+            <p className="mt-2 text-sm text-destructive" role="alert">
+              {searchError}
+            </p>
+          )}
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground">{t("Distance")}:</span>
-          {RADII.map((r) => (
-            <Button
-              key={r.label}
-              size="sm"
-              variant={radius === r.km ? "default" : "outline"}
-              className="rounded-full"
-              onClick={() => setRadius(r.km)}
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="space-y-1.5 text-sm font-medium">
+            Service category
+            <select
+              className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              value={category}
+              onChange={(event) => {
+                const nextCategory = SERVICE_CATEGORIES.find(
+                  (item) => item.value === event.target.value,
+                );
+                if (nextCategory) setCategory(nextCategory.value);
+              }}
             >
-              {t(r.label)}
-            </Button>
-          ))}
+              {SERVICE_CATEGORIES.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div>
+            <span className="text-sm font-medium">Search radius</span>
+            <div className="mt-1.5 flex flex-wrap gap-2">
+              {RADII.map((value) => (
+                <Button
+                  key={value}
+                  type="button"
+                  size="sm"
+                  variant={radius === value ? "default" : "outline"}
+                  aria-pressed={radius === value}
+                  onClick={() => setRadius(value)}
+                >
+                  {value} km
+                </Button>
+              ))}
+            </div>
+          </div>
         </div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {CATS.map((c) => (
-            <Button
-              key={c}
-              size="sm"
-              variant={cat === c ? "default" : "outline"}
-              className="rounded-full"
-              onClick={() => setCat(c)}
-            >
-              {c}
-            </Button>
-          ))}
+
+        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <Badge variant="secondary" className="rounded-full">
+            {radius} km radius
+          </Badge>
+          {loading && <span>Searching mapped services…</span>}
+          {!loading && !loadError && <span>{services.length} mapped services found</span>}
         </div>
       </Card>
 
-      {list.length === 0 ? (
-        <Card className="gap-0 p-8 text-center">
-          <div className="mx-auto grid size-12 place-items-center rounded-full bg-pale text-forest">
-            <MapPin className="size-6" />
-          </div>
-          <h3 className="mt-3 font-semibold">
-            {t("No verified stores within")} {radiusLabel}
-          </h3>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t("We could not find any service near")} {FARMER_LOCATION}.{" "}
-            {t("Try a wider distance or a different category.")}
-          </p>
-          <div className="mt-4 flex flex-wrap justify-center gap-2">
-            <Button size="sm" onClick={() => setRadius(10)}>
-              {t("Expand search to 10 km")}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setRadius(Infinity);
-                setCat("All");
-                setSq("");
-              }}
-            >
-              {t("Show all services")}
-            </Button>
-          </div>
-        </Card>
-      ) : (
-        <Tabs defaultValue="map">
-          <TabsList>
-            <TabsTrigger value="map" className="gap-1.5">
-              <MapIcon className="size-4" /> {t("Map")}
-            </TabsTrigger>
-            <TabsTrigger value="list" className="gap-1.5">
-              <List className="size-4" /> {t("List")}
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="map" className="mt-4">
-            <Card className="gap-0 overflow-hidden p-0">
-              <div
-                className="relative h-[26rem] w-full"
-                style={{
-                  backgroundImage:
-                    "linear-gradient(0deg, rgba(46,125,50,0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(46,125,50,0.08) 1px, transparent 1px), linear-gradient(160deg, var(--color-pale), var(--color-background))",
-                  backgroundSize: "40px 40px, 40px 40px, 100% 100%",
-                }}
-              >
-                <span className="absolute top-4 left-4 rounded-full bg-card px-3 py-1.5 text-xs shadow-soft">
-                  Demo map • Akluj, Solapur (live map API not connected)
-                </span>
-                {list.map((s, i) => (
-                  <div
-                    key={s.id}
-                    className="absolute -translate-x-1/2"
-                    style={{ left: `${15 + ((i * 13) % 70)}%`, top: `${25 + ((i * 17) % 55)}%` }}
-                  >
-                    <div className="flex flex-col items-center">
-                      <span className="grid size-9 place-items-center rounded-full bg-primary text-primary-foreground shadow-lift">
-                        📍
-                      </span>
-                      <span className="mt-1 max-w-[9rem] truncate rounded-full bg-card px-2 py-0.5 text-[10px] shadow-soft">
-                        {s.name}
-                      </span>
-                    </div>
-                  </div>
-                ))}
+      <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(18rem,0.85fr)]">
+        <Card className="gap-0 overflow-hidden p-0">
+          {mapLoadError ? (
+            <div className="grid min-h-[24rem] place-items-center p-6 text-center">
+              <div>
+                <p className="font-medium">The map could not be loaded.</p>
+                <Button
+                  className="mt-3"
+                  variant="outline"
+                  onClick={() => {
+                    setMapComponent(null);
+                    setMapLoadError(false);
+                    setMapLoadAttempt((attempt) => attempt + 1);
+                  }}
+                >
+                  <RefreshCw className="size-4" /> Retry map
+                </Button>
               </div>
+            </div>
+          ) : MapComponent ? (
+            <MapComponent
+              services={services}
+              location={location}
+              viewCenter={viewCenter}
+              radiusKm={radius}
+              selectedServiceId={selectedServiceId}
+              onSelectService={(service) => {
+                setSelectedServiceId(service.id);
+                setViewCenter([service.latitude, service.longitude]);
+              }}
+            />
+          ) : (
+            <div className="grid min-h-[24rem] place-items-center text-sm text-muted-foreground">
+              <span className="flex items-center gap-2">
+                <LoaderCircle className="size-4 animate-spin" /> Loading interactive map…
+              </span>
+            </div>
+          )}
+        </Card>
+
+        <section aria-label="Nearby service results" className="min-w-0">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="font-semibold">Nearby services</h2>
+            {!loading && !loadError && (
+              <span className="text-xs text-muted-foreground">{services.length} results</span>
+            )}
+          </div>
+          {loading ? (
+            <Card className="grid min-h-40 place-items-center gap-2 p-6 text-center text-sm text-muted-foreground">
+              <LoaderCircle className="size-6 animate-spin text-forest" />
+              <p>Loading mapped services within {radius} km…</p>
             </Card>
-          </TabsContent>
-
-          <TabsContent value="list" className="mt-4">
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {list.map((s) => (
-                <Card key={s.id} className="hover-lift gap-0 p-5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="font-semibold">{s.name}</h3>
-                      <p className="text-xs text-muted-foreground">{s.category}</p>
+          ) : loadError ? (
+            <Card className="gap-3 p-5" role="alert">
+              <p className="text-sm text-destructive">{loadError}</p>
+              {(loadErrorStatus === 429 || loadErrorStatus === 503) && (
+                <Button
+                  variant="outline"
+                  className="w-fit"
+                  disabled={retrySeconds > 0}
+                  onClick={() => setSearchRevision((revision) => revision + 1)}
+                >
+                  <RefreshCw className="size-4" />
+                  {retrySeconds > 0 ? `Retry in ${retrySeconds}s` : "Retry search"}
+                </Button>
+              )}
+            </Card>
+          ) : services.length === 0 ? (
+            <Card className="gap-3 p-5 text-sm text-muted-foreground">
+              <p>No mapped services found in this area. Try increasing the search radius.</p>
+              {radius < 25 && (
+                <Button
+                  className="w-fit"
+                  variant="outline"
+                  onClick={() => setRadius(radius === 5 ? 10 : 25)}
+                >
+                  Search {radius === 5 ? "10" : "25"} km
+                </Button>
+              )}
+              {(category === "soil_testing_agriculture_office" ||
+                category === "irrigation_water") && (
+                <p className="text-xs">
+                  OpenStreetMap coverage for this category is limited and relies on specific tags or
+                  service names.
+                </p>
+              )}
+            </Card>
+          ) : (
+            <div className="max-h-[42rem] space-y-3 overflow-y-auto pr-1">
+              {services.map((service) => {
+                const isSelected = service.id === selectedServiceId;
+                const name =
+                  service.name || service.categoryLabel || categoryLabel(service.category);
+                const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${service.latitude},${service.longitude}`;
+                let websiteUrl: string | null = null;
+                if (service.website) {
+                  try {
+                    const candidate = new URL(
+                      /^https?:\/\//i.test(service.website)
+                        ? service.website
+                        : `https://${service.website}`,
+                    );
+                    if (candidate.protocol === "https:" || candidate.protocol === "http:") {
+                      websiteUrl = candidate.toString();
+                    }
+                  } catch {
+                    websiteUrl = null;
+                  }
+                }
+                return (
+                  <Card
+                    key={service.id}
+                    onClick={() => {
+                      setSelectedServiceId(service.id);
+                      setViewCenter([service.latitude, service.longitude]);
+                    }}
+                    className={`cursor-pointer gap-3 p-4 transition-colors ${
+                      isSelected
+                        ? "border-primary bg-pale/50 ring-1 ring-primary/30"
+                        : "hover:border-primary/40"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <button type="button" className="text-left" aria-pressed={isSelected}>
+                          <h3 className="break-words font-semibold">{name}</h3>
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            {service.categoryLabel || categoryLabel(service.category)}
+                          </p>
+                        </button>
+                      </div>
+                      <Badge variant="outline" className="shrink-0 rounded-full">
+                        {service.distanceKm.toFixed(1)} km
+                      </Badge>
                     </div>
-                    <Badge variant="outline" className="rounded-full">
-                      {s.distance} away
-                    </Badge>
-                  </div>
-                  <p className="mt-3 text-sm text-muted-foreground">{s.address}</p>
-                  <p className="mt-2 flex items-center gap-2 text-sm">
-                    <Star className="size-3.5 fill-harvest text-harvest" /> {s.rating} • Open:{" "}
-                    {s.hours}
-                  </p>
-                  {wanted && stockingIds.includes(s.id) && (
-                    <Badge className="mt-3 w-fit rounded-full">
-                      {wanted.name} • {t("In stock")}
-                    </Badge>
-                  )}
-                  <div className="mt-4 flex gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="flex-1 gap-1.5"
-                      onClick={() => toast.info(`Directions to ${s.name} (demo)`)}
-                    >
-                      <Navigation className="size-3.5" /> {t("Directions")}
+                    {service.address && (
+                      <p className="text-sm text-muted-foreground">{service.address}</p>
+                    )}
+                    <div className="space-y-1 text-sm text-muted-foreground">
+                      {service.phone && (
+                        <a
+                          href={`tel:${service.phone}`}
+                          className="flex w-fit items-center gap-2 hover:text-forest"
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          <Phone className="size-3.5" /> {service.phone}
+                        </a>
+                      )}
+                      {service.website &&
+                        (websiteUrl ? (
+                          <a
+                            href={websiteUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="flex w-fit items-center gap-2 break-all hover:text-forest"
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            <ExternalLink className="size-3.5 shrink-0" /> {service.website}
+                          </a>
+                        ) : (
+                          <p className="flex items-center gap-2 break-all">
+                            <ExternalLink className="size-3.5 shrink-0" /> {service.website}
+                          </p>
+                        ))}
+                      {service.openingHours && (
+                        <p className="flex items-start gap-2">
+                          <Clock3 className="mt-0.5 size-3.5 shrink-0" /> {service.openingHours}
+                        </p>
+                      )}
+                      {!service.address &&
+                        !service.phone &&
+                        !service.website &&
+                        !service.openingHours && (
+                          <p className="flex items-center gap-2">
+                            <Building2 className="size-3.5" /> Contact details not mapped
+                          </p>
+                        )}
+                    </div>
+                    <Button asChild size="sm" variant="outline" className="w-full gap-2">
+                      <a href={directionsUrl} target="_blank" rel="noopener noreferrer">
+                        <Navigation className="size-4" /> Open in Google Maps
+                      </a>
                     </Button>
-                    <Button
-                      size="sm"
-                      className="flex-1 gap-1.5"
-                      onClick={() => toast.info(`${t("Calling")} ${s.name} • ${s.phone}`)}
-                    >
-                      <Phone className="size-3.5" /> {t("Call Store")}
-                    </Button>
-                  </div>
-                </Card>
-              ))}
+                  </Card>
+                );
+              })}
             </div>
-          </TabsContent>
-        </Tabs>
-      )}
+          )}
+        </section>
+      </div>
 
-      <SectionCard title={t("Service Availability")} className="mt-4">
-        <div className="grid gap-3 sm:grid-cols-4">
-          {[
-            ["Krushi Seva Kendras", 12],
-            ["Soil Testing Labs", 3],
-            ["Seed & Fertilizer Stores", 21],
-            ["Agriculture Offices", 5],
-          ].map(([k, v]) => (
-            <div key={k as string} className="rounded-xl bg-pale/60 p-4">
-              <p className="text-xs text-muted-foreground">{k}</p>
-              <p className="text-lg font-bold text-forest">{v} nearby</p>
-            </div>
-          ))}
-        </div>
-      </SectionCard>
+      <p className="mt-4 rounded-lg border border-border bg-pale/40 p-3 text-xs leading-relaxed text-muted-foreground">
+        © OpenStreetMap contributors. Locations are based on OpenStreetMap data and may be
+        incomplete or outdated. Verify details before travelling.
+      </p>
+      {selectedService && (
+        <span className="sr-only" aria-live="polite">
+          Selected{" "}
+          {selectedService.name ||
+            selectedService.categoryLabel ||
+            categoryLabel(selectedService.category)}
+        </span>
+      )}
     </>
   );
 }
