@@ -2,6 +2,58 @@
 @source "../src";
 @import "tw-animate-css";
 
+.nearby-marker-icon {
+  border: 0 !important;
+  background: transparent !important;
+}
+
+.nearby-location-pin {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border: 3px solid white;
+  border-radius: 50% 50% 50% 0;
+  background: #d97706;
+  box-shadow: 0 1px 5px rgb(0 0 0 / 35%);
+  transform: rotate(-45deg);
+}
+
+.nearby-current-pin {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border: 4px solid white;
+  border-radius: 50%;
+  background: #2563eb;
+  box-shadow:
+    0 0 0 5px rgb(37 99 235 / 20%),
+    0 1px 5px rgb(0 0 0 / 35%);
+}
+
+.nearby-service-pin {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border: 2px solid white;
+  border-radius: 50% 50% 50% 0;
+  background: #2e7d32;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 35%);
+  color: white;
+  transform: rotate(-45deg);
+}
+
+.nearby-service-pin > span {
+  font-size: 20px;
+  line-height: 1;
+  transform: rotate(45deg);
+}
+
+.nearby-service-pin-selected {
+  background: #d97706;
+  transform: rotate(-45deg) scale(1.15);
+}
+
 @custom-variant dark (&:is(.dark *));
 
 /*

@@ -4,10 +4,12 @@ import {
   getWeatherForecast,
   searchLocations,
 } from "../services/weatherService.js";
+import { getNearbyServices } from "../services/nearbyServicesService.js";
 import {
   weatherForecastQuerySchema,
   locationSearchQuerySchema,
 } from "../validators/weatherValidator.js";
+import { nearbyServicesQuerySchema } from "../validators/nearbyServicesValidator.js";
 
 /**
  * Weather controller.
@@ -77,5 +79,54 @@ export async function searchLocation(req: Request, res: Response): Promise<void>
       return;
     }
     sendError(res, 502, "Failed to search locations.");
+  }
+}
+
+/**
+ * GET /api/locations/nearby-services?lat=&lon=&radiusKm=&category=
+ */
+export async function nearbyServices(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const parsed = nearbyServicesQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    sendError(
+      res,
+      400,
+      parsed.error.issues[0]?.message ?? "Invalid nearby service parameters.",
+    );
+    return;
+  }
+
+  try {
+    const result = await getNearbyServices(parsed.data);
+    res.json({
+      success: true,
+      data: result.data,
+      source: "OpenStreetMap",
+      attribution: "© OpenStreetMap contributors",
+      fetchedAt: result.fetchedAt,
+      dataTimestamp: result.dataTimestamp,
+    });
+  } catch (error: unknown) {
+    const serviceError =
+      error instanceof Error
+        ? (error as Error & { statusCode?: number; retryAfterSeconds?: number })
+        : null;
+    const status = serviceError?.statusCode ?? 503;
+    if (serviceError?.retryAfterSeconds) {
+      res.setHeader("Retry-After", String(serviceError.retryAfterSeconds));
+    }
+    const message =
+      status === 429
+        ? "The map data provider is receiving too many requests. Please wait before searching again."
+        : status === 504
+          ? "This search took too long. Try a smaller radius or a specific service category."
+          : status === 503 || status === 502
+            ? "Nearby services are temporarily unavailable. Please try again later."
+            : (serviceError?.message ??
+              "Nearby services are temporarily unavailable. Please try again later.");
+    sendError(res, status, message);
   }
 }
