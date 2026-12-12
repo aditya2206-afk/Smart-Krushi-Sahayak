@@ -15,6 +15,7 @@ import adminRoutes from "./routes/adminRoutes.js";
 import mediaRoutes from "./routes/mediaRoutes.js";
 import weatherRoutes from "./routes/weatherRoutes.js";
 import mandiRoutes from "./routes/mandiRoutes.js";
+import governmentSchemeRoutes from "./routes/governmentSchemeRoutes.js";
 import { startMandiScheduler } from "./services/mandiScheduler.js";
 
 dotenv.config();
@@ -46,6 +47,7 @@ app.use("/api/admin", adminRoutes);
 app.use("/api/media", mediaRoutes);
 app.use("/api", weatherRoutes);
 app.use("/api", mandiRoutes);
+app.use("/api/schemes", governmentSchemeRoutes);
 startMandiScheduler();
 // Serve officer certificate files (generated filenames only, no FS paths).
 app.use("/uploads", express.static(path.resolve(process.cwd(), "uploads")));

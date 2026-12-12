@@ -23,7 +23,16 @@ import { toast } from "sonner";
 import { EmptyState, PageHeader } from "@/components/skl/common";
 import { useStore } from "@/lib/skl/store";
 import { SCHEMES } from "@/lib/skl/data";
-import { formatT, t } from "@/lib/skl/i18n";
+import {
+  fetchPublicSchemes,
+  fetchEligibleSchemes,
+  fetchSavedSchemes,
+  removeSavedScheme,
+  saveScheme,
+  type ApplicationStatus,
+  type GovernmentScheme,
+} from "@/lib/skl/schemes";
+import { formatLocalizedDateLabel, formatT, t, translate } from "@/lib/skl/i18n";
 import {
   getNearbyServices,
   NearbyServicesError,
@@ -45,7 +54,7 @@ const FILTERS = [
   "Equipment",
 ];
 
-export function SchemesPage() {
+function LegacySchemesPage() {
   const { savedSchemes, toggleScheme } = useStore();
   const [f, setF] = useState("All");
   const [q, setQ] = useState("");
@@ -181,6 +190,291 @@ export function SchemesPage() {
               </Button>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+export function SchemesPage() {
+  const { lang } = useStore();
+  const localize = (value: string) => translate(lang, value);
+  const localizeSchemeText = (
+    scheme: GovernmentScheme,
+    field: "name" | "description",
+    value: string,
+  ) => {
+    const mapped = field === "name"
+      ? scheme.nameTranslations?.[lang]
+      : scheme.descriptionTranslations?.[lang];
+    return mapped || localize(value);
+  };
+  const localizeSchemeList = (
+    scheme: GovernmentScheme,
+    field: "benefits" | "eligibility" | "applicationSteps",
+    values: string[],
+  ) => {
+    const translations = field === "benefits"
+      ? scheme.benefitsTranslations?.[lang]
+      : field === "eligibility"
+        ? scheme.eligibilityTranslations?.[lang]
+        : scheme.applicationStepsTranslations?.[lang];
+    if (translations && translations.length === values.length) return translations;
+    return values.map(localize);
+  };
+  const [schemes, setSchemes] = useState<GovernmentScheme[]>([]);
+  const [savedIds, setSavedIds] = useState<number[]>([]);
+  const [open, setOpen] = useState<GovernmentScheme | null>(null);
+  const [query, setQuery] = useState("");
+  const [level, setLevel] = useState<"ALL" | "CENTRAL" | "MAHARASHTRA">("ALL");
+  const [category, setCategory] = useState("All Schemes");
+  const [status, setStatus] = useState<ApplicationStatus | "ALL">("ALL");
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [showSaved, setShowSaved] = useState(false);
+  const [discoveryActive, setDiscoveryActive] = useState(false);
+  const [finderOpen, setFinderOpen] = useState(false);
+  const [district, setDistrict] = useState("");
+  const [landholding, setLandholding] = useState("");
+  const [crop, setCrop] = useState("");
+  const [irrigation, setIrrigation] = useState("");
+  const [farmerType, setFarmerType] = useState("");
+  const [eligibleResults, setEligibleResults] = useState<Array<{ scheme: GovernmentScheme; result: string; reasons: string[] }>>([]);
+
+  async function load() {
+    setLoading(true);
+    setError("");
+    try {
+      if (showSaved) {
+        const saved = await fetchSavedSchemes();
+        setSchemes(saved);
+        setSavedIds(saved.map((scheme) => scheme.id));
+        setPages(1);
+      } else {
+        const params: {
+          search?: string;
+          level?: "CENTRAL" | "MAHARASHTRA";
+          category?: string;
+          status?: ApplicationStatus;
+          page: number;
+          limit: number;
+        } = { page, limit: 12 };
+        if (level !== "ALL") params.level = level;
+        if (category !== "All Schemes") params.category = category;
+        if (status !== "ALL") params.status = status;
+        if (query.trim() && lang === "en") params.search = query.trim();
+        if (query.trim() && lang !== "en") {
+          params.page = 1;
+          params.limit = 100;
+          const firstPage = await fetchPublicSchemes(params);
+          const allSchemes = [...firstPage.schemes];
+          for (let nextPage = 2; nextPage <= firstPage.pagination.pages; nextPage++) {
+            const result = await fetchPublicSchemes({ ...params, page: nextPage });
+            allSchemes.push(...result.schemes);
+          }
+          const needle = query.trim().toLocaleLowerCase();
+          const filtered = allSchemes.filter((scheme) =>
+            [
+              scheme.name,
+              scheme.officialName ?? "",
+              scheme.shortDescription,
+              scheme.fullDescription,
+              scheme.departmentName,
+              ...scheme.categories,
+              ...scheme.benefits,
+              ...scheme.eligibility,
+            ].some((value) => localize(value).toLocaleLowerCase().includes(needle)),
+          );
+          setSchemes(filtered.slice((page - 1) * 12, page * 12));
+          setPages(Math.max(1, Math.ceil(filtered.length / 12)));
+        } else {
+          params.page = page;
+          params.limit = 12;
+          const result = await fetchPublicSchemes(params);
+          setSchemes(result.schemes);
+          setPages(result.pagination.pages);
+        }
+        const saved = await fetchSavedSchemes();
+        setSavedIds(saved.map((scheme) => scheme.id));
+      }
+    } catch {
+      setError(t("Could not load government schemes."));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!discoveryActive) void load();
+  }, [query, level, category, status, page, showSaved, lang, discoveryActive]);
+
+  async function toggleSaved(scheme: GovernmentScheme) {
+    try {
+      if (savedIds.includes(scheme.id)) {
+        await removeSavedScheme(scheme.id);
+        setSavedIds((ids) => ids.filter((id) => id !== scheme.id));
+        if (showSaved) setSchemes((items) => items.filter((item) => item.id !== scheme.id));
+        toast.success(t("Removed from saved"));
+      } else {
+        await saveScheme(scheme.id);
+        setSavedIds((ids) => [...ids, scheme.id]);
+        toast.success(t("Scheme saved"));
+      }
+    } catch (cause) {
+      toast.error(t("Could not update saved schemes."));
+    }
+  }
+
+  async function findSuitableSchemes() {
+    try {
+      const filters: Parameters<typeof fetchEligibleSchemes>[0] = {};
+      if (district) filters.district = district;
+      if (landholding) filters.landholding = Number(landholding);
+      if (crop) filters.crops = [crop];
+      if (irrigation) filters.irrigation = irrigation;
+      if (farmerType) filters.farmerType = farmerType;
+      const results = await fetchEligibleSchemes(filters);
+      setEligibleResults(results);
+      setDiscoveryActive(true);
+      setFinderOpen(false);
+      setSchemes(results.map((item) => item.scheme));
+      setPages(1);
+      setShowSaved(false);
+    } catch (cause) {
+      toast.error(t("Could not check eligible schemes."));
+    }
+  }
+
+  const statusLabel = (value: ApplicationStatus) => {
+    const labels: Record<ApplicationStatus, string> = {
+      OPEN: "Open",
+      CLOSED: "Closed",
+      UPCOMING: "Upcoming",
+      NOT_CONFIRMED: "Status Not Confirmed",
+    };
+    return t(labels[value]);
+  };
+  const applicationMethodLabel = (value: GovernmentScheme["applicationMethod"]) =>
+    t({
+      ONLINE: "Online application",
+      OFFLINE: "Apply in person",
+      THROUGH_DEPARTMENT: "Through government department",
+      THROUGH_PORTAL: "Through official portal",
+    }[value]);
+  const eligibilityResultLabel = (value: string) => {
+    if (value === "POTENTIALLY_ELIGIBLE") return t("Potentially eligible");
+    if (value === "DOES_NOT_APPEAR_TO_MEET_CRITERIA") return t("Does not appear to meet listed criteria");
+    return t("More information required");
+  };
+
+  return (
+    <>
+      <PageHeader title={t("Government Schemes")} subtitle={t("Official Maharashtra and Central Government farmer programmes.")} breadcrumb={["Dashboard", "Government Schemes"]} />
+      <Card className="mb-4 gap-0 p-4">
+        <div className="relative">
+          <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); setDiscoveryActive(false); }} placeholder={t("Search scheme name, category or benefit")} className="pl-9" />
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {(["ALL", "CENTRAL", "MAHARASHTRA"] as const).map((value) => (
+            <Button key={value} size="sm" variant={level === value ? "default" : "outline"} className="rounded-full" onClick={() => { setLevel(value); setPage(1); setDiscoveryActive(false); }}>
+              {value === "ALL" ? t("All Schemes") : value === "CENTRAL" ? t("Central Government") : t("Maharashtra Government")}
+            </Button>
+          ))}
+          <Button size="sm" variant={showSaved ? "default" : "outline"} className="rounded-full" onClick={() => { setShowSaved((value) => !value); setDiscoveryActive(false); }}><Bookmark className="mr-1.5 size-3.5" />{t("Saved Schemes")}</Button>
+          <Button size="sm" variant="outline" className="rounded-full" onClick={() => setFinderOpen(true)}><LocateFixed className="mr-1.5 size-3.5" />{t("Find Schemes Suitable for Me")}</Button>
+          {(["All Schemes", "Financial Assistance", "Crop Insurance", "Agricultural Equipment", "Irrigation and Water Conservation", "Horticulture and Fruit Farming", "Seeds and Crop Development", "Soil Health", "Organic and Natural Farming", "Dairy and Livestock", "Fisheries", "Storage and Warehousing", "Agricultural Marketing", "Farmer Welfare", "Special Category Schemes"] as const).map((value) => (
+            <Button key={value} size="sm" variant={category === value ? "secondary" : "ghost"} className="rounded-full" onClick={() => { setCategory(value); setPage(1); setDiscoveryActive(false); }}>{t(value)}</Button>
+          ))}
+          {(["ALL", "OPEN", "CLOSED", "UPCOMING", "NOT_CONFIRMED"] as const).map((value) => (
+            <Button key={value} size="sm" variant={status === value ? "secondary" : "ghost"} className="rounded-full" onClick={() => { setStatus(value); setPage(1); setDiscoveryActive(false); }}>{value === "ALL" ? t("Any Status") : statusLabel(value)}</Button>
+          ))}
+        </div>
+      </Card>
+
+      {loading ? (
+        <Card className="grid min-h-52 place-items-center p-6"><LoaderCircle className="size-7 animate-spin text-primary" /></Card>
+      ) : error ? (
+        <Card className="p-6"><p className="text-sm text-destructive">{error}</p><Button className="mt-3" variant="outline" onClick={() => void load()}><RefreshCw className="mr-2 size-4" />{t("Retry")}</Button></Card>
+      ) : schemes.length === 0 ? (
+        <EmptyState icon={Landmark} title={t("No schemes found")} desc={t("Try a different filter or keyword.")} />
+      ) : (
+        <>
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {schemes.map((scheme) => (
+              <Card key={scheme.id} className="hover-lift gap-0 p-5">
+                <div className="flex items-start justify-between gap-2">
+                  <Badge variant="secondary">{scheme.governmentLevel === "CENTRAL" ? t("Central Government") : scheme.governmentLevel === "MAHARASHTRA" ? t("Maharashtra Government") : t("Other")}</Badge>
+                  <button onClick={() => void toggleSaved(scheme)} aria-label={t("Save scheme")}><Bookmark className={`size-4 ${savedIds.includes(scheme.id) ? "fill-primary text-primary" : "text-muted-foreground"}`} /></button>
+                </div>
+                <h3 className="mt-3 font-semibold">{localizeSchemeText(scheme, "name", scheme.name)}</h3>
+                {scheme.categories[0] && <p className="mt-1 text-xs text-muted-foreground">{scheme.categories.map(localize).join(" • ")}</p>}
+                <p className="mt-2 text-sm text-muted-foreground">{localizeSchemeText(scheme, "description", scheme.shortDescription)}</p>
+                {scheme.benefits[0] && <p className="mt-3 text-sm font-medium text-forest">{localizeSchemeList(scheme, "benefits", scheme.benefits)[0]}</p>}
+                {eligibleResults.find((item) => item.scheme.id === scheme.id) && (
+                  <div className="mt-3 rounded-lg bg-muted/40 p-2 text-xs">
+                    <b>{eligibilityResultLabel(eligibleResults.find((item) => item.scheme.id === scheme.id)?.result ?? "")}</b>
+                    <p className="mt-1 text-muted-foreground">{eligibleResults.find((item) => item.scheme.id === scheme.id)?.reasons.map(localize).join(" ")}</p>
+                  </div>
+                )}
+                <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                  <Badge variant="outline">{statusLabel(scheme.applicationStatus)}</Badge>
+                  {scheme.verificationStatus !== "VERIFIED" && <Badge variant="outline">{t("Needs official review")}</Badge>}
+                </div>
+                <p className="mt-3 text-xs text-muted-foreground">{t("Last verified:")} {formatLocalizedDateLabel(scheme.lastVerifiedAt)}</p>
+                <div className="mt-4 flex gap-2">
+                  <Button size="sm" variant="outline" className="flex-1" onClick={() => setOpen(scheme)}>{t("View Scheme Details")}</Button>
+                  {scheme.applicationUrl && <Button size="sm" className="flex-1 gap-1" onClick={() => window.open(scheme.applicationUrl!, "_blank", "noopener,noreferrer")}><ExternalLink className="size-3.5" />{t("Apply Now")}</Button>}
+                </div>
+              </Card>
+            ))}
+          </div>
+          {pages > 1 && <div className="mt-4 flex justify-center gap-2"><Button variant="outline" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>{t("Previous")}</Button><span className="grid place-items-center px-3 text-sm">{page} / {pages}</span><Button variant="outline" disabled={page >= pages} onClick={() => setPage((value) => value + 1)}>{t("Next")}</Button></div>}
+        </>
+      )}
+
+      <Dialog open={finderOpen} onOpenChange={setFinderOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader><DialogTitle>{t("Find Schemes Suitable for Me")}</DialogTitle></DialogHeader>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div><label className="text-sm">{t("District")}</label><Input className="mt-1" value={district} onChange={(event) => setDistrict(event.target.value)} /></div>
+            <div><label className="text-sm">{t("Landholding size (hectares)")}</label><Input className="mt-1" type="number" min="0" value={landholding} onChange={(event) => setLandholding(event.target.value)} /></div>
+            <div><label className="text-sm">{t("Main crop")}</label><Input className="mt-1" value={crop} onChange={(event) => setCrop(event.target.value)} /></div>
+            <div><label className="text-sm">{t("Irrigation availability")}</label><Input className="mt-1" value={irrigation} onChange={(event) => setIrrigation(event.target.value)} /></div>
+            <div className="sm:col-span-2"><label className="text-sm">{t("Farmer type")}</label><Input className="mt-1" value={farmerType} onChange={(event) => setFarmerType(event.target.value)} /></div>
+          </div>
+          <Button className="mt-2" onClick={() => void findSuitableSchemes()}>{t("Check Matching Schemes")}</Button>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!open} onOpenChange={() => setOpen(null)}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader><DialogTitle>{open ? localizeSchemeText(open, "name", open.name) : ""}</DialogTitle></DialogHeader>
+          {open && <div className="space-y-4 text-sm">
+            <div className="flex flex-wrap gap-2"><Badge>{open.governmentLevel === "CENTRAL" ? t("Central Government") : t("Maharashtra Government")}</Badge><Badge variant="outline">{statusLabel(open.applicationStatus)}</Badge>{open.verificationStatus !== "VERIFIED" && <Badge variant="outline">{t("Needs official review")}</Badge>}</div>
+            {open.officialName && open.officialName !== open.name && <p className="text-xs text-muted-foreground">{t("Official scheme name:")} {open.officialName}</p>}
+            <section><h4 className="font-semibold">{t("What is this scheme?")}</h4><p className="mt-1 text-muted-foreground">{localizeSchemeText(open, "description", open.fullDescription)}</p></section>
+            {open.benefits.length > 0 && <section><h4 className="font-semibold">{t("What benefits are available?")}</h4><ul className="mt-1 list-disc pl-5">{localizeSchemeList(open, "benefits", open.benefits).map((item) => <li key={item}>{item}</li>)}</ul></section>}
+            {open.eligibility.length > 0 && <section><h4 className="font-semibold">{t("Who can apply?")}</h4><ul className="mt-1 list-disc pl-5">{localizeSchemeList(open, "eligibility", open.eligibility).map((item) => <li key={item}>{item}</li>)}</ul></section>}
+            {open.requiredDocuments.length > 0 && <section><h4 className="font-semibold">{t("Which documents are required?")}</h4><ul className="mt-1 list-disc pl-5">{open.requiredDocuments.map((item) => <li key={item}>{localize(item)}</li>)}</ul></section>}
+            {open.applicationSteps.length > 0 && <section><h4 className="font-semibold">{t("How can I apply?")}</h4><ol className="mt-1 list-decimal pl-5">{localizeSchemeList(open, "applicationSteps", open.applicationSteps).map((item) => <li key={item}>{item}</li>)}</ol></section>}
+            {(open.eligibleStates.length > 0 || open.eligibleDistricts.length > 0 || open.eligibleCrops.length > 0 || open.farmerCategories.length > 0 || open.landholdingRequirements) && <section><h4 className="font-semibold">{t("Regions and farmer groups")}</h4><div className="mt-1 space-y-1 text-muted-foreground">
+              {open.eligibleStates.length > 0 && <p><b>{t("Eligible states:")}</b> {open.eligibleStates.map(localize).join(", ")}</p>}
+              {open.eligibleDistricts.length > 0 && <p><b>{t("Eligible districts:")}</b> {open.eligibleDistricts.map(localize).join(", ")}</p>}
+              {open.eligibleCrops.length > 0 && <p><b>{t("Eligible crops:")}</b> {open.eligibleCrops.map(localize).join(", ")}</p>}
+              {open.farmerCategories.length > 0 && <p><b>{t("Farmer categories:")}</b> {open.farmerCategories.map(localize).join(", ")}</p>}
+              {open.landholdingRequirements && <p><b>{t("Landholding requirements:")}</b> {localize(open.landholdingRequirements)}</p>}
+            </div></section>}
+            {(open.applicationStartDate || open.applicationEndDate) && <p><b>{t("Application period:")}</b> {open.applicationStartDate ? formatLocalizedDateLabel(open.applicationStartDate) : "—"} – {open.applicationEndDate ? formatLocalizedDateLabel(open.applicationEndDate) : "—"}</p>}
+            <section className="grid gap-2 rounded-lg bg-muted/40 p-3"><p><b>{t("Responsible department:")}</b> {localize(open.departmentName)}</p><p><b>{t("Application method:")}</b> {applicationMethodLabel(open.applicationMethod)}</p><p><b>{t("Source:")}</b> {localize(open.sourceName)}</p><p><b>{t("Last verified:")}</b> {formatLocalizedDateLabel(open.lastVerifiedAt)}</p></section>
+            <p className="text-xs text-muted-foreground">{t("Official wording is shown for reference. Translations are provided to help understand the scheme; confirm legal requirements with the responsible department.")}</p>
+            <div className="flex flex-wrap gap-2">
+              {open.applicationUrl ? <Button onClick={() => window.open(open.applicationUrl!, "_blank", "noopener,noreferrer")}><ExternalLink className="mr-2 size-4" />{t("Apply Now")}</Button> : <Button variant="outline" disabled>{t("Official application link not confirmed")}</Button>}
+              <Button variant="outline" onClick={() => window.open(open.informationUrl, "_blank", "noopener,noreferrer")}>{t("Official information")}</Button>
+            </div>
+          </div>}
         </DialogContent>
       </Dialog>
     </>

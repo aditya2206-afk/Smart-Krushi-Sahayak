@@ -94,6 +94,16 @@ import {
   SERVICES,
 } from "@/lib/skl/data";
 import { formatLocalizedDateLabel, formatLocalizedNumber, formatT, t } from "@/lib/skl/i18n";
+import {
+  createAdminScheme,
+  deleteAdminScheme,
+  fetchAdminSchemes,
+  publishAdminScheme,
+  updateAdminScheme,
+  verifyAdminScheme,
+  type GovernmentScheme,
+  type VerificationStatus,
+} from "@/lib/skl/schemes";
 
 const COLORS = ["#2E7D32", "#66BB6A", "#F9A825", "#26A69A", "#8D6E63", "#5C6BC0"];
 
@@ -1099,7 +1109,7 @@ export function AdminOrdersPage() {
   );
 }
 
-export function AdminSchemesPage() {
+function LegacyAdminSchemesPage() {
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ name: "", desc: "", benefit: "", deadline: "" });
   return (
@@ -1201,6 +1211,204 @@ export function AdminSchemesPage() {
               {t("Publish Scheme")}
             </Button>
           </div>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+export function AdminSchemesPage() {
+  const [schemes, setSchemes] = useState<GovernmentScheme[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editing, setEditing] = useState<GovernmentScheme | null>(null);
+  const [form, setForm] = useState({
+    name: "",
+    officialName: "",
+    shortDescription: "",
+    fullDescription: "",
+    governmentLevel: "CENTRAL",
+    departmentName: "",
+    informationUrl: "",
+    applicationUrl: "",
+    sourceName: "",
+    sourceUrl: "",
+    applicationStatus: "NOT_CONFIRMED",
+    verificationStatus: "NEEDS_REVIEW",
+    applicationMethod: "THROUGH_DEPARTMENT",
+  });
+
+  async function load() {
+    setLoading(true);
+    setError("");
+    try {
+      const result = await fetchAdminSchemes({ search, limit: 100 });
+      setSchemes(result.schemes);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not load schemes.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+  }, [search]);
+
+  function openCreate() {
+    setEditing(null);
+    setForm({
+      name: "", officialName: "", shortDescription: "", fullDescription: "",
+      governmentLevel: "CENTRAL", departmentName: "", informationUrl: "",
+      applicationUrl: "", sourceName: "", sourceUrl: "",
+      applicationStatus: "NOT_CONFIRMED", verificationStatus: "NEEDS_REVIEW",
+      applicationMethod: "THROUGH_DEPARTMENT",
+    });
+    setDialogOpen(true);
+  }
+
+  function openEdit(scheme: GovernmentScheme) {
+    setEditing(scheme);
+    setForm({
+      name: scheme.name,
+      officialName: scheme.officialName ?? "",
+      shortDescription: scheme.shortDescription,
+      fullDescription: scheme.fullDescription,
+      governmentLevel: scheme.governmentLevel,
+      departmentName: scheme.departmentName,
+      informationUrl: scheme.informationUrl,
+      applicationUrl: scheme.applicationUrl ?? "",
+      sourceName: scheme.sourceName,
+      sourceUrl: scheme.sourceUrl,
+      applicationStatus: scheme.applicationStatus,
+      verificationStatus: scheme.verificationStatus,
+      applicationMethod: scheme.applicationMethod,
+    });
+    setDialogOpen(true);
+  }
+
+  async function submit() {
+    const payload: Record<string, unknown> = {
+      name: form.name,
+      officialName: form.officialName || null,
+      shortDescription: form.shortDescription,
+      fullDescription: form.fullDescription,
+      governmentLevel: form.governmentLevel,
+      departmentName: form.departmentName,
+      categories: [],
+      benefits: [],
+      eligibility: [],
+      requiredDocuments: [],
+      applicationSteps: [],
+      eligibleStates: [],
+      eligibleDistricts: [],
+      eligibleCrops: [],
+      farmerCategories: [],
+      applicationMethod: form.applicationMethod,
+      applicationUrl: form.applicationUrl || null,
+      informationUrl: form.informationUrl,
+      portalName: null,
+      applicationStatus: form.applicationStatus,
+      lastVerifiedAt: new Date().toISOString().slice(0, 10),
+      sourceName: form.sourceName,
+      sourceUrl: form.sourceUrl,
+      verificationStatus: form.verificationStatus,
+      isPublished: editing?.isPublished ?? false,
+    };
+    try {
+      if (editing) await updateAdminScheme(editing.id, payload);
+      else await createAdminScheme(payload);
+      setDialogOpen(false);
+      toast.success(editing ? t("Scheme updated") : t("Scheme created"));
+      await load();
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : "Could not save scheme.");
+    }
+  }
+
+  async function togglePublish(scheme: GovernmentScheme) {
+    try {
+      await publishAdminScheme(scheme.id, !scheme.isPublished);
+      toast.success(t("Scheme publication updated"));
+      await load();
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : "Could not update publication.");
+    }
+  }
+
+  async function changeVerification(scheme: GovernmentScheme, status: VerificationStatus) {
+    try {
+      await verifyAdminScheme(scheme.id, status);
+      await load();
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : "Could not update verification.");
+    }
+  }
+
+  async function remove(scheme: GovernmentScheme) {
+    try {
+      await deleteAdminScheme(scheme.id);
+      toast.success(t("Scheme deleted"));
+      await load();
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : "Could not delete scheme.");
+    }
+  }
+
+  return (
+    <>
+      <PageHeader title={t("Government Schemes")} subtitle={t("Create, publish and verify official farmer schemes.")} breadcrumb={["Admin", "Schemes"]} action={<Button onClick={openCreate}>{t("Add Scheme")}</Button>} />
+      <Card className="mb-4 p-4">
+        <div className="relative"><Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Search scheme name or department")} className="pl-9" /></div>
+      </Card>
+      {loading ? <LoaderState label={t("Loading schemes...")} /> : error ? <ErrorState title={t("Could not load schemes")} desc={error} /> : (
+        <SectionCard title={t("Scheme catalogue")}>
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader><TableRow><TableHead>{t("Scheme")}</TableHead><TableHead>{t("Government")}</TableHead><TableHead>{t("Status")}</TableHead><TableHead>{t("Verification")}</TableHead><TableHead className="text-right">{t("Action")}</TableHead></TableRow></TableHeader>
+              <TableBody>{schemes.map((scheme) => (
+                <TableRow key={scheme.id}>
+                  <TableCell className="font-medium">{scheme.name}</TableCell>
+                  <TableCell>{scheme.governmentLevel}</TableCell>
+                  <TableCell>{scheme.isPublished ? t("Published") : t("Draft")}</TableCell>
+                  <TableCell>
+                    <Select value={scheme.verificationStatus} onValueChange={(value) => void changeVerification(scheme, value as VerificationStatus)}>
+                      <SelectTrigger className="h-8 w-36"><SelectValue /></SelectTrigger>
+                      <SelectContent><SelectItem value="VERIFIED">VERIFIED</SelectItem><SelectItem value="NEEDS_REVIEW">NEEDS_REVIEW</SelectItem><SelectItem value="UNVERIFIED">UNVERIFIED</SelectItem></SelectContent>
+                    </Select>
+                  </TableCell>
+                  <TableCell className="space-x-2 text-right">
+                    <Button size="sm" variant="outline" onClick={() => openEdit(scheme)}>{t("Edit")}</Button>
+                    <Button size="sm" variant="outline" onClick={() => void togglePublish(scheme)}>{scheme.isPublished ? t("Unpublish") : t("Publish")}</Button>
+                    <Button size="sm" variant="destructive" onClick={() => void remove(scheme)}>{t("Delete")}</Button>
+                  </TableCell>
+                </TableRow>
+              ))}</TableBody>
+            </Table>
+          </div>
+        </SectionCard>
+      )}
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader><DialogTitle>{editing ? t("Edit Government Scheme") : t("Add Government Scheme")}</DialogTitle></DialogHeader>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div><Label>{t("Scheme Name")}</Label><Input className="mt-1.5" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></div>
+            <div><Label>{t("Official Name")}</Label><Input className="mt-1.5" value={form.officialName} onChange={(event) => setForm({ ...form, officialName: event.target.value })} /></div>
+            <div><Label>{t("Government")}</Label><Select value={form.governmentLevel} onValueChange={(value) => setForm({ ...form, governmentLevel: value })}><SelectTrigger className="mt-1.5"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="CENTRAL">CENTRAL</SelectItem><SelectItem value="MAHARASHTRA">MAHARASHTRA</SelectItem><SelectItem value="OTHER">OTHER</SelectItem></SelectContent></Select></div>
+            <div><Label>{t("Department")}</Label><Input className="mt-1.5" value={form.departmentName} onChange={(event) => setForm({ ...form, departmentName: event.target.value })} /></div>
+            <div className="sm:col-span-2"><Label>{t("Short Description")}</Label><Textarea className="mt-1.5" value={form.shortDescription} onChange={(event) => setForm({ ...form, shortDescription: event.target.value })} /></div>
+            <div className="sm:col-span-2"><Label>{t("Full Description")}</Label><Textarea className="mt-1.5" rows={4} value={form.fullDescription} onChange={(event) => setForm({ ...form, fullDescription: event.target.value })} /></div>
+            <div><Label>{t("Official Information URL")}</Label><Input className="mt-1.5" value={form.informationUrl} onChange={(event) => setForm({ ...form, informationUrl: event.target.value })} /></div>
+            <div><Label>{t("Official Application URL")}</Label><Input className="mt-1.5" value={form.applicationUrl} onChange={(event) => setForm({ ...form, applicationUrl: event.target.value })} /></div>
+            <div><Label>{t("Source Name")}</Label><Input className="mt-1.5" value={form.sourceName} onChange={(event) => setForm({ ...form, sourceName: event.target.value })} /></div>
+            <div><Label>{t("Source URL")}</Label><Input className="mt-1.5" value={form.sourceUrl} onChange={(event) => setForm({ ...form, sourceUrl: event.target.value })} /></div>
+            <div><Label>{t("Application Method")}</Label><Select value={form.applicationMethod} onValueChange={(value) => setForm({ ...form, applicationMethod: value })}><SelectTrigger className="mt-1.5"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ONLINE">ONLINE</SelectItem><SelectItem value="OFFLINE">OFFLINE</SelectItem><SelectItem value="THROUGH_DEPARTMENT">THROUGH_DEPARTMENT</SelectItem><SelectItem value="THROUGH_PORTAL">THROUGH_PORTAL</SelectItem></SelectContent></Select></div>
+            <div><Label>{t("Application Status")}</Label><Select value={form.applicationStatus} onValueChange={(value) => setForm({ ...form, applicationStatus: value })}><SelectTrigger className="mt-1.5"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="OPEN">OPEN</SelectItem><SelectItem value="CLOSED">CLOSED</SelectItem><SelectItem value="UPCOMING">UPCOMING</SelectItem><SelectItem value="NOT_CONFIRMED">NOT_CONFIRMED</SelectItem></SelectContent></Select></div>
+            <div className="sm:col-span-2"><Label>{t("Verification Status")}</Label><Select value={form.verificationStatus} onValueChange={(value) => setForm({ ...form, verificationStatus: value })}><SelectTrigger className="mt-1.5"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="VERIFIED">VERIFIED</SelectItem><SelectItem value="NEEDS_REVIEW">NEEDS_REVIEW</SelectItem><SelectItem value="UNVERIFIED">UNVERIFIED</SelectItem></SelectContent></Select></div>
+          </div>
+          <Button className="mt-4 w-full" onClick={() => void submit()}>{editing ? t("Save Changes") : t("Create Scheme")}</Button>
         </DialogContent>
       </Dialog>
     </>

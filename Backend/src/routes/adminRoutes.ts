@@ -19,6 +19,14 @@ import {
 } from "../controllers/adminMonitorController.js";
 import { authenticate } from "../middleware/authMiddleware.js";
 import { authorizeRoles } from "../middleware/roleMiddleware.js";
+import {
+  adminCreateScheme,
+  adminDeleteScheme,
+  adminGetSchemes,
+  adminPublishScheme,
+  adminUpdateScheme,
+  adminVerifyScheme,
+} from "../controllers/governmentSchemeController.js";
 
 const router = Router();
 
@@ -37,5 +45,11 @@ router.get("/listings", getListings);
 router.patch("/listings/:id/status", patchListingStatus);
 router.get("/orders", getOrders);
 router.get("/queries", getQueries);
+router.get("/schemes", adminGetSchemes);
+router.post("/schemes", adminCreateScheme);
+router.patch("/schemes/:id", adminUpdateScheme);
+router.delete("/schemes/:id", adminDeleteScheme);
+router.patch("/schemes/:id/publish", adminPublishScheme);
+router.patch("/schemes/:id/verify", adminVerifyScheme);
 
 export default router;
