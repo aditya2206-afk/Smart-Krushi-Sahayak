@@ -27,11 +27,13 @@ import {
   Landmark,
   MapPin,
   Package,
+  RefreshCw,
   Receipt,
   Search,
   ShieldCheck,
   Sprout,
   Store,
+  Upload,
   Users,
   XCircle,
 } from "lucide-react";
@@ -72,6 +74,14 @@ import { inr, useStore } from "@/lib/skl/store";
 import { Link } from "@tanstack/react-router";
 import { fetchAdminDashboard, type AdminDashboardData } from "@/lib/skl/admin";
 import {
+  getMandiImportRuns,
+  getMandiLatestUpdate,
+  syncMandiSource,
+  uploadMandiFile,
+  type MandiImportRun,
+  type MandiLatestUpdate,
+} from "@/lib/skl/mandi";
+import {
   ACTIVITY_LOG,
   ARTICLES,
   CHART_DATA,
@@ -86,6 +96,199 @@ import {
 import { t } from "@/lib/skl/i18n";
 
 const COLORS = ["#2E7D32", "#66BB6A", "#F9A825", "#26A69A", "#8D6E63", "#5C6BC0"];
+
+function formatMandiDate(value: string | null | undefined): string {
+  if (!value) return "Not available";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+function MandiImportPanel() {
+  const [file, setFile] = useState<File | null>(null);
+  const [latest, setLatest] = useState<MandiLatestUpdate | null>(null);
+  const [runs, setRuns] = useState<MandiImportRun[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [error, setError] = useState("");
+
+  async function refreshImportStatus() {
+    const [latestData, runData] = await Promise.all([
+      getMandiLatestUpdate(),
+      getMandiImportRuns(),
+    ]);
+    setLatest(latestData);
+    setRuns(runData);
+  }
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([getMandiLatestUpdate(), getMandiImportRuns()])
+      .then(([latestData, runData]) => {
+        if (!active) return;
+        setLatest(latestData);
+        setRuns(runData);
+      })
+      .catch((cause: unknown) => {
+        if (active) setError(cause instanceof Error ? cause.message : "Could not load import history.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function submitImport() {
+    if (!file) {
+      setError("Choose an official XML or CSV file before importing.");
+      return;
+    }
+    if (!file.name.toLowerCase().endsWith(".xml") && !file.name.toLowerCase().endsWith(".csv")) {
+      setError("Select an XML or CSV file from the official data resource.");
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      setError("The selected file exceeds the 15 MB upload limit.");
+      return;
+    }
+
+    setUploading(true);
+    setError("");
+    try {
+      const result = await uploadMandiFile(file);
+      await refreshImportStatus();
+      toast.success(
+        `Import completed: ${result.imported} new, ${result.updated} updated, ${result.rejected} rejected. Reporting date: ${formatMandiDate(result.latestReportingDate)}.`,
+      );
+      setFile(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Mandi import failed.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function syncSource() {
+    setSyncing(true);
+    setError("");
+    try {
+      const result = await syncMandiSource();
+      await refreshImportStatus();
+      toast.success(
+        `Source sync completed: ${result.imported} new, ${result.updated} updated, ${result.rejected} rejected. Reporting date: ${formatMandiDate(result.latestReportingDate)}.`,
+      );
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Mandi source sync failed.");
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  return (
+    <SectionCard
+      title="Mandi price data import"
+      desc="Admin-only daily source sync and manual XML/CSV import."
+      className="mt-4"
+    >
+      <div className="space-y-4 p-4">
+        <div className="rounded-lg border border-sky-300 bg-sky-50 p-3 text-sm text-sky-950">
+          Daily source sync uses the documented data.gov.in API and requires
+          {" "}DATA_GOV_IN_API_KEY in the backend environment. The source does not provide a price unit.
+          XML and CSV uploads remain available as a manual fallback.
+        </div>
+        <p className="text-sm text-muted-foreground">
+          Sync the latest available Maharashtra records from{" "}
+          <a
+            className="text-forest underline"
+            href="https://data.gov.in/resource/current-daily-price-various-commodities-various-markets-mandi"
+            target="_blank"
+            rel="noreferrer"
+          >
+            the official data.gov.in resource
+          </a>
+          {" "}. Reporting dates come from the records themselves and may differ by market.
+        </p>
+        <Button onClick={() => void syncSource()} disabled={syncing || uploading}>
+          <RefreshCw className="mr-2 size-4" />
+          {syncing ? "Syncing source…" : "Sync latest source data"}
+        </Button>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="flex-1 space-y-1.5">
+            <Label htmlFor="mandi-import-file">Official mandi data file</Label>
+            <Input
+              id="mandi-import-file"
+              type="file"
+              accept=".xml,.csv,application/xml,text/csv"
+              onChange={(event) => {
+                setError("");
+                setFile(event.currentTarget.files?.[0] ?? null);
+              }}
+              disabled={uploading || syncing}
+            />
+          </div>
+          <Button onClick={() => void submitImport()} disabled={!file || uploading || syncing}>
+            <Upload className="mr-2 size-4" />
+            {uploading ? "Importing…" : "Upload and import"}
+          </Button>
+        </div>
+        {file ? <p className="text-xs text-muted-foreground">Selected: {file.name}</p> : null}
+        {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Card className="gap-0 p-3">
+            <p className="text-xs text-muted-foreground">Latest source reporting date</p>
+            <p className="font-semibold">{formatMandiDate(latest?.latestSourceReportingDate)}</p>
+          </Card>
+          <Card className="gap-0 p-3">
+            <p className="text-xs text-muted-foreground">Latest successful import</p>
+            <p className="font-semibold">{formatMandiDate(latest?.latestSuccessfulImportAt)}</p>
+          </Card>
+          <Card className="gap-0 p-3">
+            <p className="text-xs text-muted-foreground">Latest import status</p>
+            <p className="font-semibold">{latest?.importStatus ?? (loading ? "Loading…" : "Not imported")}</p>
+          </Card>
+        </div>
+
+        {runs.length > 0 ? (
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Started</TableHead>
+                  <TableHead>File</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Read</TableHead>
+                  <TableHead>Imported</TableHead>
+                  <TableHead>Updated</TableHead>
+                  <TableHead>Rejected</TableHead>
+                  <TableHead>Reporting date</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {runs.slice(0, 5).map((run) => (
+                  <TableRow key={run.id}>
+                    <TableCell>{formatMandiDate(run.startedAt)}</TableCell>
+                    <TableCell>{run.fileName ?? "Source download"}</TableCell>
+                    <TableCell>{run.status}</TableCell>
+                    <TableCell>{run.recordsRead}</TableCell>
+                    <TableCell>{run.recordsImported}</TableCell>
+                    <TableCell>{run.recordsUpdated}</TableCell>
+                    <TableCell>{run.recordsRejected}</TableCell>
+                    <TableCell>{formatMandiDate(run.latestReportingDate)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        ) : null}
+      </div>
+    </SectionCard>
+  );
+}
 
 export function AdminDashboard() {
   const { authUser } = useStore();
@@ -129,6 +332,7 @@ export function AdminDashboard() {
           </Button>
         }
       />
+      {authUser?.role === "ADMIN" ? <MandiImportPanel /> : null}
       {loading && <LoaderState label={t("Loading live dashboard...")} />}
       {!loading && loadError && <ErrorState title={t("Failed to load dashboard")} desc={loadError} />}
       {!loading && !loadError && dashboard && (
