@@ -66,7 +66,7 @@ export function MyCropsPage() {
                   </Select>
                 </div>
                 <div>
-                  <Label>Area (acres)</Label>
+                  <Label>{t("Area (acres)")}</Label>
                   <Input
                     className="mt-1.5"
                     value={form.area}
@@ -100,7 +100,7 @@ export function MyCropsPage() {
                 <Button
                   onClick={() => {
                     if (!form.area || !form.sowing) {
-                      toast.error("Enter area and sowing date");
+                      toast.error(t("Enter area and sowing date"));
                       return;
                     }
                     setCrops([
@@ -118,7 +118,7 @@ export function MyCropsPage() {
                     ]);
                     setAdd(false);
                     setForm({ name: "Wheat", area: "", sowing: "", variety: "" });
-                    toast.success("Crop added to your farm profile");
+                    toast.success(t("Crop added to your farm profile"));
                   }}
                 >
                   {t("Save Crop")}
@@ -147,16 +147,13 @@ export function MyCropsPage() {
               </div>
               <div className="mt-3 space-y-1.5 text-sm text-muted-foreground">
                 <p>
-                  <Sprout className="mr-1.5 inline size-3.5 text-primary" />
-                  Area: {c.area}
+                  <Sprout className="mr-1.5 inline size-3.5 text-primary" />{t("\n                  Area: ")}{c.area}
                 </p>
                 <p>
-                  <CalendarDays className="mr-1.5 inline size-3.5 text-primary" />
-                  Sowing Date: {c.sowing}
+                  <CalendarDays className="mr-1.5 inline size-3.5 text-primary" />{t("\n                  Sowing Date: ")}{c.sowing}
                 </p>
                 <p>
-                  <Droplets className="mr-1.5 inline size-3.5 text-primary" />
-                  Irrigation: {c.irrigation}
+                  <Droplets className="mr-1.5 inline size-3.5 text-primary" />{t("\n                  Irrigation: ")}{c.irrigation}
                 </p>
               </div>
               <Button
@@ -193,7 +190,7 @@ export function MyCropsPage() {
       <Dialog open={!!detail} onOpenChange={() => setDetail(null)}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>{detail?.name} — Plot Details</DialogTitle>
+            <DialogTitle>{detail?.name}{t(" — Plot Details")}</DialogTitle>
           </DialogHeader>
           {detail && (
             <>

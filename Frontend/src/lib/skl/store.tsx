@@ -39,7 +39,7 @@ import {
   toFrontendRole,
   type SafeAuthUser,
 } from "./auth";
-import { setActiveLang, translate, type Lang } from "./i18n";
+import { formatLocalizedNumber, setActiveLang, translate, type Lang } from "./i18n";
 
 const STORAGE_KEY = "sks-prototype-state-v5";
 
@@ -800,5 +800,5 @@ export function greetingTitle(authUser: SafeAuthUser | null | undefined, fallbac
 
 export function inr(n: number | undefined | null) {
   const v = typeof n === "number" && Number.isFinite(n) ? n : 0;
-  return `₹${v.toLocaleString("en-IN")}`;
+  return `₹${formatLocalizedNumber(v)}`;
 }

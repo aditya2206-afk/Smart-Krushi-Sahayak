@@ -29,7 +29,7 @@ import {
   maxSizeForMediaType,
 } from "@/lib/skl/media";
 import { VoiceAdvisoryRecorder } from "@/components/skl/VoiceAdvisory";
-import { t } from "@/lib/skl/i18n";
+import { formatT, t } from "@/lib/skl/i18n";
 
 interface UploadedImage {
   url: string;
@@ -58,19 +58,19 @@ export function ImageUploader({
   const handleFiles = async (selected: FileList | null) => {
     if (!selected || selected.length === 0) return;
     if (images.length >= 4) {
-      toast.error("You can upload up to 4 images");
+      toast.error(formatT("You can upload up to {count} images", { count: 4 }));
       return;
     }
     const file = selected[0];
     if (!file) return;
     const maxBytes = maxSizeForMediaType("IMAGE");
     if (file.size > maxBytes) {
-      toast.error("Image too large. Maximum size is 5MB.");
+      toast.error(t("Image too large. Maximum size is 5MB."));
       return;
     }
     const mime = file.type.toLowerCase();
     if (!mime.startsWith("image/")) {
-      toast.error("Only image files (JPG, JPEG, PNG, WEBP) are allowed.");
+      toast.error(t("Only image files (JPG, JPEG, PNG, WEBP) are allowed."));
       return;
     }
     setUploading(file);
@@ -83,12 +83,12 @@ export function ImageUploader({
         onProgress: (p) => setProgress(p),
       });
       setImages([...images, { url: asset.secureUrl, assetId: asset.id }]);
-      toast.success("Image uploaded");
+      toast.success(t("Image uploaded"));
     } catch (err) {
       toast.error(
         err instanceof Error
-          ? err.message
-          : "Failed to upload image. Please try again.",
+          ? t(err.message)
+          : t("Failed to upload image. Please try again."),
       );
     } finally {
       setUploading(null);
@@ -135,8 +135,7 @@ export function ImageUploader({
                 style={{ width: `${progress}%` }}
               />
             </div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Uploading {uploading.name} \u2014 {progress}%
+            <p className="mt-1 text-xs text-muted-foreground">{t("\r\n              Uploading ")}{uploading.name} — {progress}%
             </p>
           </>
         )}
@@ -147,7 +146,7 @@ export function ImageUploader({
             <div key={i} className="group relative overflow-hidden rounded-xl border">
               <img
                 src={img.url}
-                alt={`crop upload ${i + 1}`}
+                alt={formatT("crop upload {index}", { index: i + 1 })}
                 loading="lazy"
                 width={800}
                 height={600}
@@ -175,7 +174,7 @@ export function ImageUploader({
       )}
       <Dialog open={!!preview} onOpenChange={() => setPreview(null)}>
         <DialogContent className="sm:max-w-xl">
-          {preview && <img src={preview} alt="Crop preview" className="w-full rounded-lg" />}
+          {preview && <img src={preview} alt={t("Crop preview")} className="w-full rounded-lg" />}
         </DialogContent>
       </Dialog>
     </div>
@@ -197,11 +196,11 @@ export function AskQuestionForm() {
 
   const submit = async () => {
     if (title.trim().length < 5) {
-      toast.error("Please enter a problem title (min 5 characters)");
+      toast.error(t("Please enter a problem title (min 5 characters)"));
       return;
     }
     if (desc.trim().length < 10) {
-      toast.error("Please describe the problem in at least 10 characters");
+      toast.error(t("Please describe the problem in at least 10 characters"));
       return;
     }
     setSubmitting(true);
@@ -220,9 +219,9 @@ export function AskQuestionForm() {
         mediaAssetIds,
       });
       setDone(created.id);
-      toast.success("Query submitted successfully");
+      toast.success(t("Query submitted successfully"));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to submit query.");
+      toast.error(t(err instanceof Error ? err.message : "Failed to submit query."));
     } finally {
       setSubmitting(false);
     }
@@ -271,9 +270,9 @@ export function AskQuestionForm() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="LOW">Low</SelectItem>
-                    <SelectItem value="MEDIUM">Medium</SelectItem>
-                    <SelectItem value="HIGH">High</SelectItem>
+                    <SelectItem value="LOW">{t("Low")}</SelectItem>
+                    <SelectItem value="MEDIUM">{t("Medium")}</SelectItem>
+                    <SelectItem value="HIGH">{t("High")}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -302,8 +301,7 @@ export function AskQuestionForm() {
                   )}
                 />
                 <p className="mt-1 text-right text-xs text-muted-foreground">
-                  {desc.length}/5000 characters
-                </p>
+                  {desc.length}{t("/5000 characters\r\n                ")}</p>
               </div>
             </div>
           </SectionCard>
@@ -340,14 +338,13 @@ export function AskQuestionForm() {
           {images.length > 0 && (
             <Card className="gap-0 p-4">
               <p className="text-xs text-muted-foreground mb-2">
-                {images.length} image(s) attached
-              </p>
+                {images.length}{t(" image(s) attached\r\n              ")}</p>
               <div className="flex gap-2 overflow-x-auto pb-2">
                 {images.map((img, i) => (
                   <img
                     key={i}
                     src={img.url}
-                    alt={`crop ${i + 1}`}
+                    alt={formatT("crop {index}", { index: i + 1 })}
                     className="h-12 w-12 rounded object-cover border"
                   />
                 ))}
@@ -357,9 +354,7 @@ export function AskQuestionForm() {
 
           {audio && (
             <Card className="gap-0 p-4">
-              <p className="text-xs text-muted-foreground mb-2">
-                Voice recording attached
-              </p>
+              <p className="text-xs text-muted-foreground mb-2">{t("\r\n                Voice recording attached\r\n              ")}</p>
               <div className="flex items-center gap-3">
                 <audio src={audio.url} className="w-full" />
                 <span className="text-xs text-muted-foreground">{audio.duration}</span>
@@ -443,7 +438,7 @@ export function DiagnoseForm({ onAskExpert }: { onAskExpert: () => void }) {
 
   const run = async () => {
     if (images.length === 0) {
-      toast.error("Please upload at least one crop image.");
+      toast.error(t("Please upload at least one crop image."));
       return;
     }
     setLoading(true);
@@ -510,7 +505,7 @@ export function DiagnoseForm({ onAskExpert }: { onAskExpert: () => void }) {
             </div>
           </div>
           <Button className="mt-4 w-full gap-2" onClick={run} disabled={loading}>
-            <Scan className="size-4" /> {loading ? "Analysing image..." : "Run Preliminary Check"}
+            <Scan className="size-4" /> {t(loading ? "Analysing image..." : "Run Preliminary Check")}
           </Button>
         </SectionCard>
 
@@ -538,12 +533,9 @@ export function DiagnoseForm({ onAskExpert }: { onAskExpert: () => void }) {
               <h3 className="mt-3 text-lg font-semibold">
                 {t("Possible Issue: Leaf Spot / Nutrient Deficiency")}
               </h3>
-              <p className="mt-2 text-sm text-muted-foreground">
-                Image patterns on {crop} at {stage} stage resemble early leaf spot with possible
-                nitrogen deficiency. Field verification is required before applying any input.
-              </p>
+              <p className="mt-2 text-sm text-muted-foreground">{t("\r\n                Image patterns on ")}{crop}{t(" at ")}{stage}{t(" stage resemble early leaf spot with possible\r\n                nitrogen deficiency. Field verification is required before applying any input.\r\n              ")}</p>
               <div className="mt-4 space-y-2 text-sm">
-                <p>• Check lower leaves for uniform yellowing (nutrient) vs spots (fungal).</p>
+                <p>{t("• Check lower leaves for uniform yellowing (nutrient) vs spots (fungal).")}</p>
                 <p>{t("\u2022 Inspect soil moisture and drainage in the affected patch.")}</p>
                 <p>{t("\u2022 Do not spray before officer verification.")}</p>
               </div>

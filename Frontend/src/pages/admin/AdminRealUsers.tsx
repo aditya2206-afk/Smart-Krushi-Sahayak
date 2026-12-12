@@ -28,7 +28,7 @@ import {
   SectionCard,
 } from "@/components/skl/common";
 import { useStore } from "@/lib/skl/store";
-import { t } from "@/lib/skl/i18n";
+import { formatLocalizedDateLabel, formatT, t } from "@/lib/skl/i18n";
 import { fetchAdminUsers, updateAdminUserStatus, type AdminUser } from "@/lib/skl/admin";
 
 const ROLE_OPTIONS = ["All", "FARMER", "SELLER", "BUYER", "OFFICER", "ADMIN"];
@@ -76,16 +76,16 @@ export function AdminRealUsersPage({ presetRole }: { presetRole?: string }) {
   }, [role, status, search, page]);
   async function toggleStatus(u: AdminUser) {
     if (authUser && u.id === authUser.id) {
-      toast.error("You cannot deactivate your own admin account.");
+      toast.error(t("You cannot deactivate your own admin account."));
       return;
     }
     setBusyId(u.id);
     try {
       const updated = await updateAdminUserStatus(u.id, !u.isActive);
       setUsers((prev) => prev.map((x) => (x.id === u.id ? { ...x, isActive: updated.isActive } : x)));
-      toast.success(updated.isActive ? "User activated." : "User deactivated.");
+      toast.success(t(updated.isActive ? "User activated." : "User deactivated."));
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to update status.");
+      toast.error(t(e instanceof Error ? e.message : "Failed to update status."));
     } finally {
       setBusyId(null);
     }
@@ -136,7 +136,7 @@ export function AdminRealUsersPage({ presetRole }: { presetRole?: string }) {
         <EmptyState icon={Users} title={t("No users found")} desc={t("Try a different keyword or filter.")} />
       )}
       {!loading && !error && users.length > 0 && (
-        <SectionCard title={`${total} Users`}>
+        <SectionCard title={formatT("{count} Users", { count: total })}>
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
@@ -155,9 +155,9 @@ export function AdminRealUsersPage({ presetRole }: { presetRole?: string }) {
                     <TableCell className="font-medium">{u.name}</TableCell>
                     <TableCell className="text-muted-foreground">{u.email}</TableCell>
                     <TableCell>{u.role}</TableCell>
-                    <TableCell>{u.isActive ? "Active" : "Inactive"}</TableCell>
+                    <TableCell>{t(u.isActive ? "Active" : "Inactive")}</TableCell>
                     <TableCell className="text-muted-foreground">
-                      {new Date(u.createdAt).toLocaleDateString("en-IN")}
+                      {formatLocalizedDateLabel(u.createdAt)}
                     </TableCell>
                     <TableCell className="space-x-2 text-right">
                       <Button

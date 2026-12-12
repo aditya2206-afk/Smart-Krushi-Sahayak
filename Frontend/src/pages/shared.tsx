@@ -254,7 +254,7 @@ export function SettingsPage() {
             className="space-y-3"
             onSubmit={(e) => {
               e.preventDefault();
-              toast.success("Password updated successfully");
+              toast.success(t("Password updated successfully"));
             }}
           >
             <div>

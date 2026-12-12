@@ -1,3 +1,4 @@
+import { t } from "@/lib/skl/i18n";
 import { useEffect, useRef } from "react";
 import { Circle, MapContainer, Marker, Popup, TileLayer, useMap } from "react-leaflet";
 import L, { type Marker as LeafletMarker } from "leaflet";
@@ -94,7 +95,7 @@ function ServiceMarker({
           {service.phone && <p>{service.phone}</p>}
           {service.website && <p>{service.website}</p>}
           {service.openingHours && <p>{service.openingHours}</p>}
-          <p>{service.distanceKm.toFixed(1)} km away</p>
+          <p>{service.distanceKm.toFixed(1)}{t(" km away")}</p>
         </div>
       </Popup>
     </Marker>
@@ -132,7 +133,7 @@ export function NearbyServicesMap({
         position={position}
         icon={location.isCurrentLocation ? currentLocationIcon : locationIcon}
       >
-        <Popup>{location.isCurrentLocation ? "Your current location" : location.label}</Popup>
+        <Popup>{location.isCurrentLocation ? t("Your current location") : t(location.label)}</Popup>
       </Marker>
       {services.map((service) => (
         <ServiceMarker

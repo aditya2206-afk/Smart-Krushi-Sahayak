@@ -187,10 +187,10 @@ export function ProfilePage(props: { role: Role }) {
       setData(res);
       setForm(blankProfileForm(role, res));
       setEdit(false);
-      toast.success("Profile updated successfully");
+      toast.success(t("Profile updated successfully"));
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Failed to update profile.";
-      toast.error(msg);
+      toast.error(t(msg));
     } finally {
       setSaving(false);
     }
@@ -199,18 +199,18 @@ export function ProfilePage(props: { role: Role }) {
   if (loading) {
     return (
       <div>
-        <PageHeader title="My Profile" subtitle="Loading..." breadcrumb={["Dashboard", "Profile"]} />
-        <Card className="p-8 text-center text-sm text-muted-foreground">Loading profile...</Card>
+        <PageHeader title={t("My Profile")} subtitle={t("Loading...")} breadcrumb={["Dashboard", "Profile"]} />
+        <Card className="p-8 text-center text-sm text-muted-foreground">{t("Loading profile...")}</Card>
       </div>
     );
   }
   if (loadError || !data) {
     return (
       <div>
-        <PageHeader title="My Profile" subtitle="Error" breadcrumb={["Dashboard", "Profile"]} />
+        <PageHeader title={t("My Profile")} subtitle={t("Error")} breadcrumb={["Dashboard", "Profile"]} />
         <Card className="space-y-3 p-6 text-center">
-          <p className="text-sm text-destructive">{loadError ?? "Failed to load profile."}</p>
-          <Button variant="outline" onClick={() => void load()}>Retry</Button>
+          <p className="text-sm text-destructive">{t(loadError ?? "Failed to load profile.")}</p>
+          <Button variant="outline" onClick={() => void load()}>{t("Retry")}</Button>
         </Card>
       </div>
     );
@@ -233,7 +233,7 @@ export function ProfilePage(props: { role: Role }) {
         breadcrumb={["Dashboard", "Profile"]}
         action={
           <Button variant={edit ? "default" : "outline"} disabled={saving} onClick={() => { if (edit) void onSave(); else setEdit(true); }}>
-            {saving ? "Saving..." : edit ? "Save Changes" : "Edit Profile"}
+            {t(saving ? "Saving..." : edit ? "Save Changes" : "Edit Profile")}
           </Button>
         }
       />
@@ -265,7 +265,7 @@ interface AdminViewProps {
 function AdminView(props: AdminViewProps) {
   return (
     <div>
-      <PageHeader title="My Profile" subtitle="Admin" breadcrumb={["Dashboard", "Profile"]} />
+      <PageHeader title={t("My Profile")} subtitle={t("Admin")} breadcrumb={["Dashboard", "Profile"]} />
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="gap-0 p-6 text-center">
           <div className="mx-auto grid size-24 place-items-center rounded-full bg-pale text-2xl font-bold text-forest">{props.initials}</div>
@@ -274,11 +274,11 @@ function AdminView(props: AdminViewProps) {
           <StatusBadge status="Verified" />
         </Card>
         <div className="grid gap-4 lg:col-span-2">
-          <SectionCard title="Administrator">
+          <SectionCard title={t("Administrator")}>
             <div className="grid gap-4 sm:grid-cols-2">
-              <div><Label className="text-xs text-muted-foreground">Name</Label><p className="mt-1 text-sm font-medium">{props.displayName}</p></div>
-              <div><Label className="text-xs text-muted-foreground">Email</Label><p className="mt-1 text-sm font-medium">{props.displayEmail}</p></div>
-              <div><Label className="text-xs text-muted-foreground">Role</Label><p className="mt-1 text-sm font-medium">ADMIN</p></div>
+              <div><Label className="text-xs text-muted-foreground">{t("Name")}</Label><p className="mt-1 text-sm font-medium">{props.displayName}</p></div>
+              <div><Label className="text-xs text-muted-foreground">{t("Email")}</Label><p className="mt-1 text-sm font-medium">{props.displayEmail}</p></div>
+              <div><Label className="text-xs text-muted-foreground">{t("Role")}</Label><p className="mt-1 text-sm font-medium">{t("ADMIN")}</p></div>
             </div>
           </SectionCard>
         </div>
@@ -314,12 +314,12 @@ function ProfileBody(props: ProfileBodyProps) {
     if (!file) return;
     const maxBytes = maxSizeForMediaType("IMAGE");
     if (file.size > maxBytes) {
-      toast.error("Image too large. Maximum size is 5MB.");
+      toast.error(t("Image too large. Maximum size is 5MB."));
       return;
     }
     const mime = file.type.toLowerCase();
     if (!mime.startsWith("image/")) {
-      toast.error("Only image files (JPG, JPEG, PNG, WEBP) are allowed.");
+      toast.error(t("Only image files (JPG, JPEG, PNG, WEBP) are allowed."));
       return;
     }
     setImageUploading(file);
@@ -332,12 +332,12 @@ function ProfileBody(props: ProfileBodyProps) {
         onProgress: (p) => setImageProgress(p),
       });
       setProfileImageUrl(asset.secureUrl);
-      toast.success("Profile picture uploaded");
+      toast.success(t("Profile picture uploaded"));
     } catch (err) {
       toast.error(
         err instanceof Error
-          ? err.message
-          : "Failed to upload profile picture. Please try again.",
+          ? t(err.message)
+          : t("Failed to upload profile picture. Please try again."),
       );
     } finally {
       setImageUploading(null);
@@ -353,11 +353,11 @@ function ProfileBody(props: ProfileBodyProps) {
   return (
     <div>
       {!props.completed && !props.edit ? (
-        <Card className="mb-4 border-dashed p-4 text-sm text-muted-foreground">Your profile is incomplete. Click Edit Profile to complete it.</Card>
+        <Card className="mb-4 border-dashed p-4 text-sm text-muted-foreground">{t("Your profile is incomplete. Click Edit Profile to complete it.")}</Card>
       ) : null}
       {props.edit ? (
         <div className="mb-4 flex justify-end">
-          <Button variant="ghost" size="sm" disabled={props.saving} onClick={props.onDiscard}>Discard changes</Button>
+          <Button variant="ghost" size="sm" disabled={props.saving} onClick={props.onDiscard}>{t("Discard changes")}</Button>
         </div>
       ) : null}
       <div className="grid gap-4 lg:grid-cols-3">
@@ -376,7 +376,7 @@ function ProfileBody(props: ProfileBodyProps) {
             {profileImageUrl ? (
               <img
                 src={profileImageUrl}
-                alt="Profile"
+                alt={t("Profile")}
                 className="mx-auto size-24 rounded-full object-cover border border-primary/40"
               />
             ) : (
@@ -401,7 +401,7 @@ function ProfileBody(props: ProfileBodyProps) {
           </p>
         </Card>
         <div className="grid gap-4 lg:col-span-2">
-          <SectionCard title="Profile Information" desc="Role-specific fields only.">
+          <SectionCard title={t("Profile Information")} desc={t("Role-specific fields only.")}>
             <ProfileFields defs={props.defs} form={props.form} edit={props.edit} displayEmail={props.displayEmail} onChange={props.onChange} />
           </SectionCard>
           {props.role === "officer" ? <OfficerCertSummary /> : null}
@@ -426,7 +426,7 @@ function ProfileFields(props: ProfileFieldsProps) {
         <ProfileField key={f.key} def={f} value={props.form[f.key] ?? ""} editing={props.edit} onChange={props.onChange(f.key)} />
       ))}
       <div>
-        <Label className="text-xs text-muted-foreground">Email (read-only)</Label>
+        <Label className="text-xs text-muted-foreground">{t("Email (read-only)")}</Label>
         <p className="mt-1 text-sm font-medium">{props.displayEmail || "—"}</p>
       </div>
     </div>

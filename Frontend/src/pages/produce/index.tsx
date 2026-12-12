@@ -122,7 +122,7 @@ import {
   type OrderStatus,
   type Product,
 } from "@/lib/skl/data";
-import { t } from "@/lib/skl/i18n";
+import { formatLocalizedDateLabel, formatT, t } from "@/lib/skl/i18n";
 
 const SELLER = "Shree Krushi Produce";
 const BACKEND_CATEGORY_OPTIONS: { value: BackendProductCategory; label: string }[] = [
@@ -232,7 +232,7 @@ export function ProduceDashboard() {
   return (
     <>
       <PageHeader
-        title={displayName ? `Welcome, ${displayName}! 👋` : `Welcome! 👋`}
+        title={displayName ? formatT("Welcome, {name}! 👋", { name: displayName }) : t("Welcome! 👋")}
         subtitle={t("Manage your agricultural produce, buyers, market prices and orders.")}
         breadcrumb={[t("Seller"), t("Dashboard")]}
         action={<Badge className="rounded-full">{t("🟢 Accepting Orders")}</Badge>}
@@ -481,12 +481,12 @@ export function AddProductPage() {
     if (!file) return;
     const maxBytes = maxSizeForMediaType("IMAGE");
     if (file.size > maxBytes) {
-      toast.error("Image too large. Maximum size is 5MB.");
+      toast.error(t("Image too large. Maximum size is 5MB."));
       return;
     }
     const mime = file.type.toLowerCase();
     if (!mime.startsWith("image/")) {
-      toast.error("Only image files (JPG, JPEG, PNG, WEBP) are allowed.");
+      toast.error(t("Only image files (JPG, JPEG, PNG, WEBP) are allowed."));
       return;
     }
     setImageUploading(file);
@@ -499,12 +499,12 @@ export function AddProductPage() {
         onProgress: (p) => setImageProgress(p),
       });
       setF({ ...f, imageUrl: asset.secureUrl });
-      toast.success("Product image uploaded");
+      toast.success(t("Product image uploaded"));
     } catch (err) {
       toast.error(
         err instanceof Error
-          ? err.message
-          : "Failed to upload product image. Please try again.",
+          ? t(err.message)
+          : t("Failed to upload product image. Please try again."),
       );
     } finally {
       setImageUploading(null);
@@ -669,7 +669,7 @@ export function AddProductPage() {
                   <p className="text-sm font-medium">{t("Product image")}</p>
                   <img
                     src={f.imageUrl}
-                    alt="Product"
+                    alt={t("Product")}
                     className="mt-2 h-24 w-full rounded object-cover"
                   />
                   <button
@@ -1421,7 +1421,7 @@ export function MarketPricesPage() {
                     <TableCell>
                       <TrendBadge trend={trendOf(m.change)} change={m.change} />
                     </TableCell>
-                    <TableCell className="text-muted-foreground">{t(m.updated)}</TableCell>
+                    <TableCell className="text-muted-foreground">{formatLocalizedDateLabel(m.updated)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -1566,7 +1566,7 @@ export function LiveSellerOrdersTable({
             {list.map((o) => (
               <TableRow key={o.id}>
                 <TableCell className="font-medium">#{o.id}</TableCell>
-                <TableCell>{o.buyer?.name ?? `Buyer #${o.buyerId}`}</TableCell>
+                <TableCell>{o.buyer?.name ?? formatT("Buyer #{id}", { id: o.buyerId })}</TableCell>
                 <TableCell>{o.items.map((i) => i.productName).join(", ")}</TableCell>
                 <TableCell>{o.items.map((i) => `${i.quantity} ${t(i.unit)}`).join(", ")}</TableCell>
                 <TableCell className="font-semibold text-forest">{inr(o.totalAmount)}</TableCell>
@@ -1740,7 +1740,7 @@ function MockOrdersTable({
                     {unitPrice(item.price, item.unit)}
                   </TableCell>
                   <TableCell className="font-semibold text-forest">{inr(o.total)}</TableCell>
-                  <TableCell className="text-muted-foreground">{t(o.date)}</TableCell>
+                  <TableCell className="text-muted-foreground">{formatLocalizedDateLabel(o.date)}</TableCell>
                   <TableCell>{t(o.fulfilment)}</TableCell>
                   <TableCell>
                     <StatusBadge status={o.status} />
@@ -1788,7 +1788,7 @@ function MockOrdersTable({
                 />
                 <Field label={t("Total Amount")} value={inr(current.total)} />
                 <Field label={t("Payment")} value={t(current.payment)} />
-                <Field label={t("Order Date")} value={t(current.date)} />
+                <Field label={t("Order Date")} value={formatLocalizedDateLabel(current.date)} />
               </dl>
               <p className="text-sm text-muted-foreground">{current.address}</p>
               <div className="rounded-xl bg-pale/60 p-3 text-xs">
@@ -1952,7 +1952,7 @@ export function MyBuyersPage() {
                     <TableCell className="text-muted-foreground">{t(b.location)}</TableCell>
                     <TableCell>{b.orders}</TableCell>
                     <TableCell className="font-semibold text-forest">{inr(b.spent)}</TableCell>
-                    <TableCell className="text-muted-foreground">{t(b.last)}</TableCell>
+                    <TableCell className="text-muted-foreground">{formatLocalizedDateLabel(b.last)}</TableCell>
                     <TableCell>
                       <StatusBadge status={b.status} />
                     </TableCell>
@@ -2005,7 +2005,7 @@ export function MyBuyersPage() {
               <Button
                 variant="outline"
                 className="gap-2"
-                onClick={() => toast.info(`${t("Calling")} ${detail.name} (demo)`)}
+                onClick={() => toast.info(formatT("Calling {name} (demo)", { name: detail.name }))}
               >
                 <Phone className="size-4" /> {t("Contact Buyer")}
               </Button>
@@ -2043,7 +2043,7 @@ export function EnquiriesPage() {
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold">{e.buyer}</span>
               <Badge variant="secondary">{t(e.product)}</Badge>
-              <span className="ml-auto text-xs text-muted-foreground">{t(e.time)}</span>
+              <span className="ml-auto text-xs text-muted-foreground">{formatLocalizedDateLabel(e.time)}</span>
             </div>
             <div className="mt-3 space-y-2">
               {e.messages.map((m, i) => (
@@ -2055,8 +2055,8 @@ export function EnquiriesPage() {
                       : "rounded-xl bg-muted/60 p-3 text-sm"
                   }
                 >
-                  <b>{m.from === "seller" ? t("You") : e.buyer}:</b> {t(m.text)}
-                  <span className="ml-2 text-xs text-muted-foreground">{t(m.time)}</span>
+                  <b>{m.from === "seller" ? t("You") : e.buyer}:</b> {m.text}
+                  <span className="ml-2 text-xs text-muted-foreground">{formatLocalizedDateLabel(m.time)}</span>
                 </p>
               ))}
             </div>
@@ -2066,7 +2066,7 @@ export function EnquiriesPage() {
                 value={replies[e.id] ?? ""}
                 onChange={(ev) => setReplies({ ...replies, [e.id]: ev.target.value })}
                 placeholder={t("Type your reply")}
-                aria-label={`Reply to ${e.buyer}`}
+                aria-label={formatT("Reply to {buyer}", { buyer: e.buyer })}
               />
               <Button
                 className="gap-1.5"
@@ -2316,14 +2316,14 @@ export function ReviewsPage() {
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold">{r.buyer}</span>
               <Badge variant="secondary">{t(r.product)}</Badge>
-              <span className="text-xs text-muted-foreground">{t(r.date)}</span>
+              <span className="text-xs text-muted-foreground">{formatLocalizedDateLabel(r.date)}</span>
               <span className="ml-auto flex items-center gap-0.5">
                 {Array.from({ length: r.rating }).map((_, i) => (
                   <Star key={i} className="size-3.5 fill-harvest text-harvest" />
                 ))}
               </span>
             </div>
-            <p className="mt-2 text-sm text-muted-foreground">{t(r.text)}</p>
+            <p className="mt-2 text-sm text-muted-foreground">{r.text}</p>
             <Button
               size="sm"
               variant="outline"

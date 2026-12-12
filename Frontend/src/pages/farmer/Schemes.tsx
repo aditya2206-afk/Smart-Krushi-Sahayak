@@ -23,7 +23,7 @@ import { toast } from "sonner";
 import { EmptyState, PageHeader } from "@/components/skl/common";
 import { useStore } from "@/lib/skl/store";
 import { SCHEMES } from "@/lib/skl/data";
-import { t } from "@/lib/skl/i18n";
+import { formatT, t } from "@/lib/skl/i18n";
 import {
   getNearbyServices,
   NearbyServicesError,
@@ -104,9 +104,7 @@ export function SchemesPage() {
                 <button
                   onClick={() => {
                     toggleScheme(s.id);
-                    toast.success(
-                      savedSchemes.includes(s.id) ? "Removed from saved" : "Scheme saved",
-                    );
+                    toast.success(t(savedSchemes.includes(s.id) ? "Removed from saved" : "Scheme saved"));
                   }}
                   aria-label={t("Save scheme")}
                 >
@@ -140,10 +138,10 @@ export function SchemesPage() {
                   className="flex-1"
                   onClick={() => {
                     toggleScheme(s.id);
-                    toast.success("Saved to your schemes");
+                    toast.success(t("Saved to your schemes"));
                   }}
                 >
-                  {savedSchemes.includes(s.id) ? "Saved" : "Save Scheme"}
+                  {t(savedSchemes.includes(s.id) ? "Saved" : "Save Scheme")}
                 </Button>
               </div>
             </Card>
@@ -177,7 +175,7 @@ export function SchemesPage() {
               </p>
               <Button
                 className="w-full gap-2"
-                onClick={() => toast.info("Official portal link opens in the live version.")}
+                onClick={() => toast.info(t("Official portal link opens in the live version."))}
               >
                 <ExternalLink className="size-4" /> {t("Apply on Official Portal")}
               </Button>
@@ -428,15 +426,15 @@ export function ServicesPage() {
   return (
     <>
       <PageHeader
-        title="Nearby Services"
-        subtitle="Find mapped agricultural markets and essential services around your selected location."
+        title={t("Nearby Services")}
+        subtitle={t("Find mapped agricultural markets and essential services around your selected location.")}
         breadcrumb={["Dashboard", "Nearby Services"]}
       />
 
       <Card className="mb-4 gap-4 p-4">
         <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
           <div className="min-w-0">
-            <p className="mb-1 text-xs font-medium text-muted-foreground">Selected location</p>
+            <p className="mb-1 text-xs font-medium text-muted-foreground">{t("Selected location")}</p>
             <p className="flex items-start gap-2 text-sm font-semibold">
               <MapPin className="mt-0.5 size-4 shrink-0 text-forest" />
               <span className="break-words">{location.label}</span>
@@ -453,7 +451,7 @@ export function ServicesPage() {
             ) : (
               <LocateFixed className="size-4" />
             )}
-            {locating ? "Getting location…" : "Use My Current Location"}
+            {t(locating ? "Getting location…" : "Use My Current Location")}
           </Button>
         </div>
         {locationError && (
@@ -467,8 +465,8 @@ export function ServicesPage() {
           <Input
             value={locationQuery}
             onChange={(event) => setLocationQuery(event.target.value)}
-            placeholder="Search village, town, district or city"
-            aria-label="Search location"
+            placeholder={t("Search village, town, district or city")}
+            aria-label={t("Search location")}
             autoComplete="off"
             className="pl-9"
           />
@@ -500,9 +498,7 @@ export function ServicesPage() {
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className="space-y-1.5 text-sm font-medium">
-            Service category
-            <select
+          <label className="space-y-1.5 text-sm font-medium">{t("\r\n            Service category\r\n            ")}<select
               className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
               value={category}
               onChange={(event) => {
@@ -520,7 +516,7 @@ export function ServicesPage() {
             </select>
           </label>
           <div>
-            <span className="text-sm font-medium">Search radius</span>
+            <span className="text-sm font-medium">{t("Search radius")}</span>
             <div className="mt-1.5 flex flex-wrap gap-2">
               {RADII.map((value) => (
                 <Button
@@ -540,10 +536,9 @@ export function ServicesPage() {
 
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <Badge variant="secondary" className="rounded-full">
-            {radius} km radius
-          </Badge>
-          {loading && <span>Searching mapped services…</span>}
-          {!loading && !loadError && <span>{services.length} mapped services found</span>}
+            {radius}{t(" km radius\r\n          ")}</Badge>
+          {loading && <span>{t("Searching mapped services…")}</span>}
+          {!loading && !loadError && <span>{services.length}{t(" mapped services found")}</span>}
         </div>
       </Card>
 
@@ -552,7 +547,7 @@ export function ServicesPage() {
           {mapLoadError ? (
             <div className="grid min-h-[24rem] place-items-center p-6 text-center">
               <div>
-                <p className="font-medium">The map could not be loaded.</p>
+                <p className="font-medium">{t("The map could not be loaded.")}</p>
                 <Button
                   className="mt-3"
                   variant="outline"
@@ -562,8 +557,7 @@ export function ServicesPage() {
                     setMapLoadAttempt((attempt) => attempt + 1);
                   }}
                 >
-                  <RefreshCw className="size-4" /> Retry map
-                </Button>
+                  <RefreshCw className="size-4" />{t(" Retry map\r\n                ")}</Button>
               </div>
             </div>
           ) : MapComponent ? (
@@ -581,23 +575,22 @@ export function ServicesPage() {
           ) : (
             <div className="grid min-h-[24rem] place-items-center text-sm text-muted-foreground">
               <span className="flex items-center gap-2">
-                <LoaderCircle className="size-4 animate-spin" /> Loading interactive map…
-              </span>
+                <LoaderCircle className="size-4 animate-spin" />{t(" Loading interactive map…\r\n              ")}</span>
             </div>
           )}
         </Card>
 
-        <section aria-label="Nearby service results" className="min-w-0">
+        <section aria-label={t("Nearby service results")} className="min-w-0">
           <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 className="font-semibold">Nearby services</h2>
+            <h2 className="font-semibold">{t("Nearby services")}</h2>
             {!loading && !loadError && (
-              <span className="text-xs text-muted-foreground">{services.length} results</span>
+              <span className="text-xs text-muted-foreground">{services.length}{t(" results")}</span>
             )}
           </div>
           {loading ? (
             <Card className="grid min-h-40 place-items-center gap-2 p-6 text-center text-sm text-muted-foreground">
               <LoaderCircle className="size-6 animate-spin text-forest" />
-              <p>Loading mapped services within {radius} km…</p>
+              <p>{t("Loading mapped services within ")}{radius}{t(" km…")}</p>
             </Card>
           ) : loadError ? (
             <Card className="gap-3 p-5" role="alert">
@@ -610,28 +603,26 @@ export function ServicesPage() {
                   onClick={() => setSearchRevision((revision) => revision + 1)}
                 >
                   <RefreshCw className="size-4" />
-                  {retrySeconds > 0 ? `Retry in ${retrySeconds}s` : "Retry search"}
+                  {retrySeconds > 0
+                    ? formatT("Retry in {seconds}s", { seconds: retrySeconds })
+                    : t("Retry search")}
                 </Button>
               )}
             </Card>
           ) : services.length === 0 ? (
             <Card className="gap-3 p-5 text-sm text-muted-foreground">
-              <p>No mapped services found in this area. Try increasing the search radius.</p>
+              <p>{t("No mapped services found in this area. Try increasing the search radius.")}</p>
               {radius < 25 && (
                 <Button
                   className="w-fit"
                   variant="outline"
                   onClick={() => setRadius(radius === 5 ? 10 : 25)}
-                >
-                  Search {radius === 5 ? "10" : "25"} km
+                >{t("\r\n                  Search ")}{radius === 5 ? "10" : "25"} km
                 </Button>
               )}
               {(category === "soil_testing_agriculture_office" ||
                 category === "irrigation_water") && (
-                <p className="text-xs">
-                  OpenStreetMap coverage for this category is limited and relies on specific tags or
-                  service names.
-                </p>
+                <p className="text-xs">{t("\r\n                  OpenStreetMap coverage for this category is limited and relies on specific tags or\r\n                  service names.\r\n                ")}</p>
               )}
             </Card>
           ) : (
@@ -721,14 +712,12 @@ export function ServicesPage() {
                         !service.website &&
                         !service.openingHours && (
                           <p className="flex items-center gap-2">
-                            <Building2 className="size-3.5" /> Contact details not mapped
-                          </p>
+                            <Building2 className="size-3.5" />{t(" Contact details not mapped\r\n                          ")}</p>
                         )}
                     </div>
                     <Button asChild size="sm" variant="outline" className="w-full gap-2">
                       <a href={directionsUrl} target="_blank" rel="noopener noreferrer">
-                        <Navigation className="size-4" /> Open in Google Maps
-                      </a>
+                        <Navigation className="size-4" />{t(" Open in Google Maps\r\n                      ")}</a>
                     </Button>
                   </Card>
                 );
@@ -738,13 +727,9 @@ export function ServicesPage() {
         </section>
       </div>
 
-      <p className="mt-4 rounded-lg border border-border bg-pale/40 p-3 text-xs leading-relaxed text-muted-foreground">
-        © OpenStreetMap contributors. Locations are based on OpenStreetMap data and may be
-        incomplete or outdated. Verify details before travelling.
-      </p>
+      <p className="mt-4 rounded-lg border border-border bg-pale/40 p-3 text-xs leading-relaxed text-muted-foreground">{t("\r\n        © OpenStreetMap contributors. Locations are based on OpenStreetMap data and may be\r\n        incomplete or outdated. Verify details before travelling.\r\n      ")}</p>
       {selectedService && (
-        <span className="sr-only" aria-live="polite">
-          Selected{" "}
+        <span className="sr-only" aria-live="polite">{t("\r\n          Selected")}{" "}
           {selectedService.name ||
             selectedService.categoryLabel ||
             categoryLabel(selectedService.category)}

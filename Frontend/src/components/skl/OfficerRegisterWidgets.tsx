@@ -1,3 +1,4 @@
+import { t } from "@/lib/skl/i18n";
 import { FileText, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -41,12 +42,12 @@ export function OfficerDocRow(props: {
     <div className="rounded-xl border p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-semibold">
-          {label} {required ? "*" : <span className="ml-1 font-normal text-muted-foreground">Optional</span>}
+          {t(label)} {required ? "*" : <span className="ml-1 font-normal text-muted-foreground">{t("Optional")}</span>}
         </p>
         {file ? (
           <Badge variant="secondary" className="rounded-full">{file.name}</Badge>
         ) : (
-          <Badge variant="outline" className="rounded-full">{required ? "Required" : "Optional"}</Badge>
+          <Badge variant="outline" className="rounded-full">{t(required ? "Required" : "Optional")}</Badge>
         )}
       </div>
       {file && (
@@ -69,13 +70,12 @@ export function OfficerDocRow(props: {
           />
           <span className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground">
             <Upload className="size-4" />
-            {file ? "Replace File" : "Choose File"}
+            {t(file ? "Replace File" : "Choose File")}
           </span>
         </label>
         {file && (
           <Button type="button" variant="outline" size="sm" onClick={() => props.onRemove(slotKey)}>
-            <X className="size-4" /> Remove
-          </Button>
+            <X className="size-4" />{t(" Remove\r\n          ")}</Button>
         )}
       </div>
     </div>

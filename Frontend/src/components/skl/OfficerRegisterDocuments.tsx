@@ -1,3 +1,4 @@
+import { t } from "@/lib/skl/i18n";
 import { OFFICER_ACCEPT_ATTR } from "@/components/skl/OfficerRegisterForm";
 import { OFFICER_DOC_SLOTS } from "@/components/skl/OfficerRegisterForm";
 import type { OfficerDocKey } from "@/components/skl/OfficerRegisterForm";
@@ -10,8 +11,8 @@ export function OfficerRegisterDocuments(props: {
 }) {
   return (
     <div className="grid gap-4">
-      <h2 className="text-base font-semibold">Step 3 — Verification Documents</h2>
-      <p className="text-xs text-muted-foreground">Accepted formats: PDF, JPG, JPEG, PNG. Max 5MB per file.</p>
+      <h2 className="text-base font-semibold">{t("Step 3 — Verification Documents")}</h2>
+      <p className="text-xs text-muted-foreground">{t("Accepted formats: PDF, JPG, JPEG, PNG. Max 5MB per file.")}</p>
       {OFFICER_DOC_SLOTS.map((slot) => (
         <OfficerDocRow
           key={slot.key}

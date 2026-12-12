@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { LanguageSelector, Logo } from "@/components/skl/common";
 import { OfficerRegisterForm } from "@/components/skl/OfficerRegisterShell";
 import { friendlyAuthError, registerRequest, type BackendRole } from "@/lib/skl/auth";
-import { t } from "@/lib/skl/i18n";
+import { formatT, t } from "@/lib/skl/i18n";
 
 export const Route = createFileRoute("/register")({
   head: () => ({
@@ -60,7 +60,7 @@ function RegisterPage() {
         {done ? (
           <Card className="gap-0 p-8 text-center">
             <CheckCircle2 className="mx-auto size-14 text-primary" />
-            <h1 className="mt-4 text-2xl font-bold">Registration successful</h1>
+            <h1 className="mt-4 text-2xl font-bold">{t("Registration successful")}</h1>
             <p className="mt-2 text-muted-foreground">{done}</p>
             <div className="mt-6 flex flex-wrap justify-center gap-3">
               <Button onClick={() => navigate({ to: "/login" })}>
@@ -128,10 +128,10 @@ function RegisterPage() {
             >
               <ArrowLeft className="size-4" /> {t("Change role")}
             </button>
-            {kind === "farmer" && <AuthRegisterForm role="FARMER" title="Farmer Registration" onDone={setDone} />}
-            {kind === "seller" && <AuthRegisterForm role="SELLER" title="Seller Registration" onDone={setDone} />}
+            {kind === "farmer" && <AuthRegisterForm role="FARMER" title={t("Farmer Registration")} onDone={setDone} />}
+            {kind === "seller" && <AuthRegisterForm role="SELLER" title={t("Seller Registration")} onDone={setDone} />}
             {kind === "officer" && <OfficerRegisterForm onDone={setDone} />}
-            {kind === "buyer" && <AuthRegisterForm role="BUYER" title="Buyer Registration" onDone={setDone} />}
+            {kind === "buyer" && <AuthRegisterForm role="BUYER" title={t("Buyer Registration")} onDone={setDone} />}
           </>
         )}
       </main>
@@ -188,7 +188,7 @@ function AuthRegisterForm({
     setError(null);
     try {
       const user = await registerRequest({ name, email, password, role });
-      toast.success("Registration successful");
+      toast.success(t("Registration successful"));
       onDone(`Account created for ${user.email} as ${user.role}. Please login.`);
       navigate({ to: "/login" });
     } catch (err) {
@@ -206,9 +206,7 @@ function AuthRegisterForm({
           {role}
         </Badge>
       </div>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Admin accounts cannot be registered publicly.
-      </p>
+      <p className="mt-1 text-sm text-muted-foreground">{t("\r\n        Admin accounts cannot be registered publicly.\r\n      ")}</p>
       <form className="mt-6 grid gap-4 sm:grid-cols-2" onSubmit={submit}>
         <Field label={t("Full Name")}>
           <Input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
@@ -229,7 +227,21 @@ function AuthRegisterForm({
         ) : null}
         <div className="sm:col-span-2">
           <Button type="submit" className="h-11 w-full sm:w-auto sm:px-10" disabled={loading}>
-            {loading ? "Creating account..." : `Create ${role} Account`}
+            {loading
+              ? t("Creating account...")
+              : formatT("Create {role} Account", {
+                  role: t(
+                    role === "FARMER"
+                      ? "Farmer"
+                      : role === "SELLER"
+                        ? "Seller"
+                        : role === "BUYER"
+                          ? "Buyer"
+                          : role === "OFFICER"
+                            ? "Officer"
+                            : "Admin",
+                  ),
+                })}
           </Button>
         </div>
       </form>

@@ -82,7 +82,7 @@ function SupportCard() {
       <Button
         size="sm"
         className="mt-3 w-full"
-        onClick={() => alert("Support: 1800-233-4000 (Toll Free)")}
+        onClick={() => alert(t("Support: 1800-233-4000 (Toll Free)"))}
       >
         {t("Contact Support")}
       </Button>
@@ -93,7 +93,11 @@ function SupportCard() {
 function GlobalSearch() {
   const [q, setQ] = useState("");
   const results = q
-    ? SEARCH_INDEX.filter((s) => s.label.toLowerCase().includes(q.toLowerCase())).slice(0, 6)
+    ? SEARCH_INDEX.filter((s) =>
+        [s.label, t(s.label), s.kind, t(s.kind)].some((value) =>
+          value.toLowerCase().includes(q.toLowerCase()),
+        ),
+      ).slice(0, 6)
     : [];
   return (
     <div className="relative hidden max-w-md flex-1 md:block">
@@ -118,7 +122,7 @@ function GlobalSearch() {
               <r.icon className="size-4 text-primary" />
               <span className="flex-1 truncate">{t(r.label)}</span>
               <Badge variant="secondary" className="text-[10px]">
-                {r.kind}
+                {t(r.kind)}
               </Badge>
             </Link>
           ))}

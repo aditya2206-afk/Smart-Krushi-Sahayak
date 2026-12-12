@@ -16,7 +16,7 @@ import { fetchOfficerVerification, officerFileUrl } from "@/lib/skl/officerVerif
 import { uploadOfficerDocument } from "@/lib/skl/officerVerification";
 import type { OfficerDocumentType } from "@/lib/skl/officerVerification";
 import type { OfficerVerificationDto } from "@/lib/skl/officerVerification";
-import { t } from "@/lib/skl/i18n";
+import { formatLocalizedDateTime, formatT, t } from "@/lib/skl/i18n";
 
 const STATUS_META: Record<string, { label: string; tone: string; icon: typeof Clock }> = {
   PENDING: { label: "Pending", tone: "warning", icon: Clock },
@@ -55,16 +55,16 @@ export function OfficerVerificationStatusPage() {
   const onFile = async (file: File | undefined, type: OfficerDocumentType) => {
     if (!file) return;
     if (file.size > 5 * 1024 * 1024) {
-      toast.error("File too large. Maximum size is 5MB.");
+      toast.error(t("File too large. Maximum size is 5MB."));
       return;
     }
     setUploading(true);
     try {
       await uploadOfficerDocument(type, file);
-      toast.success(`${file.name} — uploaded for verification`);
+      toast.success(formatT("{file} — uploaded for verification", { file: file.name }));
       await load();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Upload failed.");
+      toast.error(t(e instanceof Error ? e.message : "Upload failed."));
     } finally {
       setUploading(false);
     }
@@ -76,15 +76,15 @@ export function OfficerVerificationStatusPage() {
   return (
     <>
       <PageHeader
-        title="Krushi Adhikari Verification"
-        subtitle={displayName ? `${displayName} • ${authUser?.email ?? data?.user.email ?? ""}` : "Track verification."}
+        title={t("Krushi Adhikari Verification")}
+        subtitle={displayName ? `${displayName} • ${authUser?.email ?? data?.user.email ?? ""}` : t("Track verification.")}
         breadcrumb={["Krushi Adhikari", "Verification"]}
       />
       {loading ? (
-        <Card className="mt-4 p-8 text-center text-sm text-muted-foreground">Loading verification status…</Card>
+        <Card className="mt-4 p-8 text-center text-sm text-muted-foreground">{t("Loading verification status…")}</Card>
       ) : error ? (
-        <EmptyState icon={ShieldCheck} title="Could not load verification status" desc={error}
-          action={<Button variant="outline" onClick={() => void load()}>Retry</Button>} />
+        <EmptyState icon={ShieldCheck} title={t("Could not load verification status")} desc={error}
+          action={<Button variant="outline" onClick={() => void load()}>{t("Retry")}</Button>} />
       ) : (
         data && <VerificationBody data={data} status={status} onFile={onFile} uploading={uploading} StatusIcon={StatusIcon} />
       )}
@@ -116,12 +116,11 @@ function VerificationBody(props: {
             <StatusIcon className="size-5" />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="text-xs text-muted-foreground">Current Status</p>
+            <p className="text-xs text-muted-foreground">{t("Current Status")}</p>
             <div className="mt-1 flex flex-wrap items-center gap-2">
               <Badge variant="secondary" className="rounded-full">{meta.label}</Badge>
               {data.verifiedAt && (
-                <span className="text-xs text-muted-foreground">
-                  Verified on {new Date(data.verifiedAt).toLocaleString("en-IN")}
+                <span className="text-xs text-muted-foreground">                {t("\r\n                  Verified on ")}{formatLocalizedDateTime(data.verifiedAt)}
                 </span>
               )}
             </div>
@@ -130,17 +129,17 @@ function VerificationBody(props: {
         </div>
         {data.verificationNote && (
           <p className="mt-4 rounded-lg bg-muted/60 p-3 text-xs">
-            <span className="font-medium">Admin note: </span>
+            <span className="font-medium">{t("Admin note: ")}</span>
             <span className="text-muted-foreground">{data.verificationNote}</span>
           </p>
         )}
       </Card>
       <div className="mt-4 grid gap-4 sm:grid-cols-3">
-        <StatCard icon={FileText} label="Documents Uploaded" value={data.certificates.length} />
-        <StatCard icon={CheckCircle2} label="Verified" value={data.certificates.filter((c) => c.status === "VERIFIED").length} tone="forest" />
-        <StatCard icon={ShieldCheck} label="Account Status" value={meta.label} tone={status === "VERIFIED" ? "forest" : "warning"} />
+        <StatCard icon={FileText} label={t("Documents Uploaded")} value={data.certificates.length} />
+        <StatCard icon={CheckCircle2} label={t("Verified")} value={data.certificates.filter((c) => c.status === "VERIFIED").length} tone="forest" />
+        <StatCard icon={ShieldCheck} label={t("Account Status")} value={meta.label} tone={status === "VERIFIED" ? "forest" : "warning"} />
       </div>
-      <SectionCard title="Professional Details" desc="From your officer profile." className="mt-4">
+      <SectionCard title={t("Professional Details")} desc={t("From your officer profile.")} className="mt-4">
         <dl className="grid gap-3 text-sm sm:grid-cols-2">
           {(
             [
@@ -162,11 +161,9 @@ function VerificationBody(props: {
           ))}
         </dl>
       </SectionCard>
-      <SectionCard title="Document Checklist" desc="Upload each required document." className="mt-4">
+      <SectionCard title={t("Document Checklist")} desc={t("Upload each required document.")} className="mt-4">
         {status === "PENDING" && data.certificates.length === 0 && (
-          <p className="mb-3 rounded-lg bg-muted/60 p-3 text-sm">
-            Your account is awaiting verification. Upload the required documents below.
-          </p>
+          <p className="mb-3 rounded-lg bg-muted/60 p-3 text-sm">{t("\r\n            Your account is awaiting verification. Upload the required documents below.\r\n          ")}</p>
         )}
         <div className="space-y-3">
           {data.checklist.map((item) => {
@@ -185,15 +182,15 @@ function VerificationBody(props: {
           })}
         </div>
         <div className="mt-4 rounded-xl border p-4">
-          <Label>Upload a document</Label>
+          <Label>{t("Upload a document")}</Label>
           <div className="mt-2 flex flex-wrap gap-2">
             <Select value={docType} onValueChange={(v) => setDocType(v as OfficerDocumentType)}>
               <SelectTrigger className="w-64"><SelectValue /></SelectTrigger>
               <SelectContent>{ALL_TYPES.map((tt) => <SelectItem key={tt} value={tt}>{OFFICER_DOCUMENT_LABELS[tt]}</SelectItem>)}</SelectContent>
             </Select>
-            <FilePickButton onFile={(f) => void onFile(f, docType)} uploading={uploading} label={uploading ? "Uploading…" : "Choose File"} />
+            <FilePickButton onFile={(f) => void onFile(f, docType)} uploading={uploading} label={t(uploading ? "Uploading…" : "Choose File")} />
           </div>
-          <p className="mt-2 text-xs text-muted-foreground">Accepted formats: PDF, JPG, JPEG, PNG. Max 5MB.</p>
+          <p className="mt-2 text-xs text-muted-foreground">{t("Accepted formats: PDF, JPG, JPEG, PNG. Max 5MB.")}</p>
         </div>
       </SectionCard>
     </>
@@ -216,37 +213,37 @@ function ChecklistRow(props: {
         <div className="min-w-0">
           <p className="font-semibold">
             {item.label}
-            {item.required && <span className="ml-2 text-[10px] text-muted-foreground">Required</span>}
-            {!item.required && <span className="ml-2 text-[10px] text-muted-foreground">(Optional)</span>}
+            {item.required && <span className="ml-2 text-[10px] text-muted-foreground">{t("Required")}</span>}
+            {!item.required && <span className="ml-2 text-[10px] text-muted-foreground">{t("(Optional)")}</span>}
           </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">{item.certificate?.originalFileName ?? "No file uploaded yet"}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{item.certificate?.originalFileName ?? t("No file uploaded yet")}</p>
           {isReupload && (
-            <p className="mt-1 text-xs font-medium text-destructive">Re-upload Required</p>
+            <p className="mt-1 text-xs font-medium text-destructive">{t("Re-upload Required")}</p>
           )}
         </div>
         {itemLabel ? (
           <Badge variant="secondary" className="rounded-full">{itemLabel}</Badge>
         ) : (
-          <Badge variant="outline" className="rounded-full">Not uploaded</Badge>
+          <Badge variant="outline" className="rounded-full">{t("Not uploaded")}</Badge>
         )}
       </div>
       {(item.certificate?.adminNote || isReupload) && (
         <p className="mt-3 rounded-lg bg-muted/60 p-3 text-xs">
-          <span className="font-medium">Admin note: </span>
-          <span className="text-muted-foreground">{item.certificate?.adminNote || "Please choose a new file and re-upload below."}</span>
+          <span className="font-medium">{t("Admin note: ")}</span>
+          <span className="text-muted-foreground">{item.certificate?.adminNote || t("Please choose a new file and re-upload below.")}</span>
         </p>
       )}
       <div className="mt-3 flex flex-wrap gap-2">
         {item.certificate && (
           <a href={officerFileUrl(item.certificate.fileUrl)} target="_blank" rel="noreferrer">
-            <Button size="sm" variant="outline">View</Button>
+            <Button size="sm" variant="outline">{t("View")}</Button>
           </a>
         )}
         <FilePickButton
           onFile={(f) => void onFile(f, item.documentType)}
           uploading={uploading}
           small
-          label={isReupload ? "Re-upload" : item.certificate ? "Replace" : "Upload"}
+          label={t(isReupload ? "Re-upload" : item.certificate ? "Replace" : "Upload")}
         />
       </div>
     </div>

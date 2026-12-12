@@ -78,7 +78,7 @@ export function FarmerDashboard() {
       <Card className="relative mb-6 gap-0 overflow-hidden border-0 p-0">
         <img
           src={heroImg}
-          alt="Farmer in a soybean field"
+          alt={t("Farmer in a soybean field")}
           width={1200}
           height={1008}
           className="absolute inset-0 size-full object-cover"
@@ -199,7 +199,7 @@ export function FarmerDashboard() {
                   className="size-14 rounded-lg object-cover"
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold">{t(q.title)}</p>
+                  <p className="truncate text-sm font-semibold">{q.title}</p>
                   <p className="text-xs text-muted-foreground">
                     {q.id} • {q.crop} • {q.createdAt}
                   </p>
@@ -215,7 +215,7 @@ export function FarmerDashboard() {
             <div className="flex items-center gap-3">
               <CloudSun className="size-10" />
               <div>
-                <p className="text-2xl font-bold">{WEATHER.temp}°C</p>
+                <p className="text-2xl font-bold">{WEATHER.temp}{t("°C")}</p>
                 <p className="text-xs text-white/80">
                   {WEATHER.condition} • {WEATHER.location}
                 </p>
@@ -294,7 +294,7 @@ export function FarmerDashboard() {
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">
                   <Sprout className="mr-1 inline size-3" />
-                  {c.area} • Sown {c.sowing}
+                  {c.area}{t(" • Sown ")}{c.sowing}
                 </p>
               </div>
             </div>

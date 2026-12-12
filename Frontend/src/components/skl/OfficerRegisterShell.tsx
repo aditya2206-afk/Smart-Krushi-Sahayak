@@ -1,3 +1,4 @@
+import { formatT, t } from "@/lib/skl/i18n";
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
@@ -136,11 +137,24 @@ export function OfficerRegisterShell({ onDone }: { onDone: (m: string) => void }
         experienceCertificate: files.experienceCertificate,
         otherDocument: files.otherDocument,
       });
-      toast.success("Registration submitted for verification");
-      onDone(`${result.message} Account: ${result.user.email}. Please login.`);
+      toast.success(t("Registration submitted for verification"));
+      onDone(formatT("Account created for {email} as {role}. Please login.", {
+        email: result.user.email,
+        role: t(
+          result.user.role === "FARMER"
+            ? "Farmer"
+            : result.user.role === "SELLER"
+              ? "Seller"
+              : result.user.role === "BUYER"
+                ? "Buyer"
+                : result.user.role === "OFFICER"
+                  ? "Officer"
+                  : "Admin",
+        ),
+      }));
       navigate({ to: "/login" });
     } catch (err) {
-      setError(friendlyAuthError(err, "Officer registration failed. Please try again."));
+      setError(t(friendlyAuthError(err, t("Officer registration failed. Please try again."))));
     } finally {
       setLoading(false);
     }
@@ -149,12 +163,10 @@ export function OfficerRegisterShell({ onDone }: { onDone: (m: string) => void }
   return (
     <Card className="gap-0 p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-bold">Krushi Adhikari Registration</h1>
-        <Badge variant="outline" className="rounded-full">OFFICER</Badge>
+        <h1 className="text-2xl font-bold">{t("Krushi Adhikari Registration")}</h1>
+        <Badge variant="outline" className="rounded-full">{t("OFFICER")}</Badge>
       </div>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Your account is created as PENDING. Full access after admin verification.
-      </p>
+      <p className="mt-1 text-sm text-muted-foreground">{t("\r\n        Your account is created as PENDING. Full access after admin verification.\r\n      ")}</p>
       <OfficerStepDots step={step} />
       <form className="mt-6" onSubmit={submit}>
         {step === 1 && (
@@ -213,18 +225,14 @@ export function OfficerRegisterShell({ onDone }: { onDone: (m: string) => void }
         ) : null}
         <div className="mt-6 flex flex-wrap gap-3">
           {step > 1 && (
-            <Button type="button" variant="outline" onClick={() => { setError(null); setStep((s) => s - 1); }}>
-              Back
-            </Button>
+            <Button type="button" variant="outline" onClick={() => { setError(null); setStep((s) => s - 1); }}>{t("\r\n              Back\r\n            ")}</Button>
           )}
           {step < 4 && (
-            <Button type="button" onClick={next}>
-              Continue
-            </Button>
+            <Button type="button" onClick={next}>{t("\r\n              Continue\r\n            ")}</Button>
           )}
           {step === 4 && (
             <Button type="submit" className="h-11 px-10" disabled={loading}>
-              {loading ? "Submitting for verification..." : "Register & Submit for Verification"}
+              {t(loading ? "Submitting for verification..." : "Register & Submit for Verification")}
             </Button>
           )}
         </div>

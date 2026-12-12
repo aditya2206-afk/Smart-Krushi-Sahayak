@@ -1,4 +1,5 @@
 import { API_BASE_URL, authFetch } from "./auth";
+import { formatLocalizedDateTime } from "./i18n";
 
 export type BackendQueryStatus = "PENDING" | "IN_REVIEW" | "ANSWERED" | "CLOSED";
 export type BackendQueryPriority = "LOW" | "MEDIUM" | "HIGH";
@@ -189,5 +190,5 @@ export function formatQueryDate(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+  return formatLocalizedDateTime(d);
 }

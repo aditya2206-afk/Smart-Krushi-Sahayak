@@ -25,7 +25,7 @@ import {
   PaginationControls,
   SectionCard,
 } from "@/components/skl/common";
-import { t } from "@/lib/skl/i18n";
+import { formatLocalizedDateLabel, formatT, t } from "@/lib/skl/i18n";
 import { fetchAdminOrders } from "@/lib/skl/adminMonitor";
 import { orderStatusLabel, type BackendOrder } from "@/lib/skl/orders";
 
@@ -65,7 +65,7 @@ export function AdminRealOrdersPage() {
 
   return (
     <>
-      <PageHeader title="Orders" subtitle={t("Monitor all buyer/seller orders.")} breadcrumb={["Admin", "Orders"]} />
+      <PageHeader title={t("Orders")} subtitle={t("Monitor all buyer/seller orders.")} breadcrumb={["Admin", "Orders"]} />
       <Card className="mb-4 grid gap-3 p-4 md:grid-cols-3">
         <Select value={status} onValueChange={(v) => { setStatus(v); setPage(1); }}>
           <SelectTrigger><SelectValue /></SelectTrigger>
@@ -75,26 +75,26 @@ export function AdminRealOrdersPage() {
             ))}
           </SelectContent>
         </Select>
-        <Input value={buyer} onChange={(e) => { setBuyer(e.target.value); setPage(1); }} placeholder="Filter by buyer" />
-        <Input value={seller} onChange={(e) => { setSeller(e.target.value); setPage(1); }} placeholder="Filter by seller" />
+        <Input value={buyer} onChange={(e) => { setBuyer(e.target.value); setPage(1); }} placeholder={t("Filter by buyer")} />
+        <Input value={seller} onChange={(e) => { setSeller(e.target.value); setPage(1); }} placeholder={t("Filter by seller")} />
       </Card>
-      {loading && <LoaderState label="Loading orders..." />}
-      {!loading && error && <ErrorState title="Failed to load orders" desc={error} />}
+      {loading && <LoaderState label={t("Loading orders...")} />}
+      {!loading && error && <ErrorState title={t("Failed to load orders")} desc={error} />}
       {!loading && !error && orders.length === 0 && (
-        <EmptyState icon={Receipt} title="No orders found" desc="Try different filters." />
+        <EmptyState icon={Receipt} title={t("No orders found")} desc={t("Try different filters.")} />
       )}
       {!loading && !error && orders.length > 0 && (
-        <SectionCard title={`${total} Orders`}>
+        <SectionCard title={formatT("{count} Orders", { count: total })}>
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>ID</TableHead>
-                  <TableHead>Buyer</TableHead>
-                  <TableHead>Items</TableHead>
-                  <TableHead>Total</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Created</TableHead>
+                  <TableHead>{t("ID")}</TableHead>
+                  <TableHead>{t("Buyer")}</TableHead>
+                  <TableHead>{t("Items")}</TableHead>
+                  <TableHead>{t("Total")}</TableHead>
+                  <TableHead>{t("Status")}</TableHead>
+                  <TableHead>{t("Created")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -103,9 +103,9 @@ export function AdminRealOrdersPage() {
                     <TableCell className="font-medium">#{o.id}</TableCell>
                     <TableCell>{o.buyer?.name ?? o.buyerId}</TableCell>
                     <TableCell>{o.items.map((i) => `${i.productName} x${i.quantity}`).join(", ")}</TableCell>
-                    <TableCell>Rs.{o.totalAmount}</TableCell>
+                    <TableCell>{t("Rs.")}{o.totalAmount}</TableCell>
                     <TableCell>{orderStatusLabel(o.status)}</TableCell>
-                    <TableCell>{new Date(o.createdAt).toLocaleDateString("en-IN")}</TableCell>
+                    <TableCell>{formatLocalizedDateLabel(o.createdAt)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
