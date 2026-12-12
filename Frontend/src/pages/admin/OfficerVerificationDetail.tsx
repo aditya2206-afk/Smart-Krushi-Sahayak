@@ -20,7 +20,7 @@ import { adminReviewCertificate, adminSetOfficerStatus } from "@/lib/skl/adminVe
 import type { AdminOfficerDetail } from "@/lib/skl/adminVerification";
 import type { OfficerVerificationStatus } from "@/lib/skl/auth";
 import { officerFileUrl } from "@/lib/skl/officerVerification";
-import { t } from "@/lib/skl/i18n";
+import { formatLocalizedDateTime, formatT, t } from "@/lib/skl/i18n";
 
 const DOC_STATUS: OfficerVerificationStatus[] = ["PENDING", "VERIFIED", "REJECTED", "REUPLOAD_REQUIRED"];
 const ACCOUNT_STATUS: OfficerVerificationStatus[] = ["PENDING", "VERIFIED", "REJECTED", "REUPLOAD_REQUIRED"];
@@ -60,7 +60,7 @@ export function AdminOfficerDetailPage(props: { officerId: string }) {
     void load();
   }, [load]);
   if (!Number.isInteger(id) || id <= 0) {
-    return <EmptyState icon={BadgeCheck} title="Invalid officer id" desc="Check the URL and try again." />;
+    return <EmptyState icon={BadgeCheck} title={t("Invalid officer id")} desc={t("Check the URL and try again.")} />;
   }
   return (
     <>
@@ -75,10 +75,10 @@ export function AdminOfficerDetailPage(props: { officerId: string }) {
         }
       />
       {loading ? (
-        <Card className="mt-4 p-8 text-center text-sm text-muted-foreground">Loading officer…</Card>
+        <Card className="mt-4 p-8 text-center text-sm text-muted-foreground">{t("Loading officer…")}</Card>
       ) : error ? (
-        <EmptyState icon={BadgeCheck} title="Could not load officer" desc={error}
-          action={<Button variant="outline" onClick={() => void load()}>Retry</Button>} />
+        <EmptyState icon={BadgeCheck} title={t("Could not load officer")} desc={error}
+          action={<Button variant="outline" onClick={() => void load()}>{t("Retry")}</Button>} />
       ) : (
         data && (
           <DetailBody
@@ -152,23 +152,23 @@ function DetailTabs(props: {
   return (
     <Tabs defaultValue="profile">
       <TabsList>
-        <TabsTrigger value="profile">Profile</TabsTrigger>
-        <TabsTrigger value="professional">Professional Information</TabsTrigger>
-        <TabsTrigger value="certs">Certifications / Documents</TabsTrigger>
-        <TabsTrigger value="activity">Verification Activity</TabsTrigger>
+        <TabsTrigger value="profile">{t("Profile")}</TabsTrigger>
+        <TabsTrigger value="professional">{t("Professional Information")}</TabsTrigger>
+        <TabsTrigger value="certs">{t("Certifications / Documents")}</TabsTrigger>
+        <TabsTrigger value="activity">{t("Verification Activity")}</TabsTrigger>
       </TabsList>
       <TabsContent value="profile" className="mt-4">
-        <SectionCard title="Profile">
+        <SectionCard title={t("Profile")}>
           <dl className="grid gap-3 text-sm sm:grid-cols-2">
-            <div><dt className="text-xs text-muted-foreground">Name</dt><dd className="font-medium">{data.name}</dd></div>
-            <div><dt className="text-xs text-muted-foreground">Email</dt><dd className="font-medium">{data.email}</dd></div>
-            <div><dt className="text-xs text-muted-foreground">Account Active</dt><dd className="font-medium">{data.isActive ? "Yes" : "No"}</dd></div>
-            <div><dt className="text-xs text-muted-foreground">Joined</dt><dd className="font-medium">{new Date(data.createdAt).toLocaleString("en-IN")}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">{t("Name")}</dt><dd className="font-medium">{data.name}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">{t("Email")}</dt><dd className="font-medium">{data.email}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">{t("Account Active")}</dt><dd className="font-medium">{t(data.isActive ? "Yes" : "No")}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">{t("Joined")}</dt><dd className="font-medium">{formatLocalizedDateTime(data.createdAt)}</dd></div>
           </dl>
         </SectionCard>
       </TabsContent>
       <TabsContent value="professional" className="mt-4">
-        <SectionCard title="Professional Information">
+        <SectionCard title={t("Professional Information")}>
           <dl className="grid gap-3 text-sm sm:grid-cols-2">
             {[["Designation", profile["designation"]], ["Qualification", profile["qualification"]], ["Specialization", profile["specialization"]], ["Department", profile["department"]], ["Experience Years", profile["experienceYears"]], ["Officer ID", profile["officerId"]], ["District", profile["district"]], ["State", profile["state"]], ["Phone", profile["phone"]]].map(([k, v]) => (
               <div key={String(k)}><dt className="text-xs text-muted-foreground">{t(String(k))}</dt><dd className="font-medium">{fmt(v)}</dd></div>
@@ -177,34 +177,32 @@ function DetailTabs(props: {
         </SectionCard>
       </TabsContent>
       <TabsContent value="certs" className="mt-4">
-        <SectionCard title="Certifications / Documents" desc="Preview uploads, then verify, reject or request re-upload.">
+        <SectionCard title={t("Certifications / Documents")} desc={t("Preview uploads, then verify, reject or request re-upload.")}>
           {data.certificates.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No documents uploaded yet.</p>
+            <p className="text-sm text-muted-foreground">{t("No documents uploaded yet.")}</p>
           ) : (
             <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Document</TableHead>
-                    <TableHead>File</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Action</TableHead>
+                    <TableHead>{t("Document")}</TableHead>
+                    <TableHead>{t("File")}</TableHead>
+                    <TableHead>{t("Status")}</TableHead>
+                    <TableHead className="text-right">{t("Action")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {data.certificates.map((c) => (
                     <TableRow key={c.id}>
-                      <TableCell className="font-medium">{c.documentType}</TableCell>
+                      <TableCell className="font-medium">{t(c.documentType)}</TableCell>
                       <TableCell className="text-muted-foreground">
                         <a className="underline" href={officerFileUrl(c.fileUrl)} target="_blank" rel="noreferrer">
-                          {c.originalFileName ?? "View file"}
+                          {c.originalFileName ?? t("View file")}
                         </a>
                       </TableCell>
-                      <TableCell><Badge variant="secondary" className="rounded-full">{c.status}</Badge></TableCell>
+                      <TableCell><Badge variant="secondary" className="rounded-full">{t(c.status)}</Badge></TableCell>
                       <TableCell className="text-right">
-                        <Button size="sm" variant="outline" onClick={() => { props.setReviewId(c.id); props.setReviewStatus("VERIFIED"); props.setReviewNote(c.adminNote ?? ""); }}>
-                          Review
-                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => { props.setReviewId(c.id); props.setReviewStatus("VERIFIED"); props.setReviewNote(c.adminNote ?? ""); }}>{t("\r\n                          Review\r\n                        ")}</Button>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -215,16 +213,16 @@ function DetailTabs(props: {
         </SectionCard>
       </TabsContent>
       <TabsContent value="activity" className="mt-4">
-        <SectionCard title="Verification Activity">
+        <SectionCard title={t("Verification Activity")}>
           <dl className="grid gap-3 text-sm sm:grid-cols-2">
-            <div><dt className="text-xs text-muted-foreground">Status</dt><dd className="font-medium">{data.verificationStatus}</dd></div>
-            <div><dt className="text-xs text-muted-foreground">Admin Note</dt><dd className="font-medium">{fmt(data.verificationNote)}</dd></div>
-            <div><dt className="text-xs text-muted-foreground">Verified At</dt><dd className="font-medium">{data.verifiedAt ? new Date(data.verifiedAt).toLocaleString("en-IN") : "—"}</dd></div>
-            <div><dt className="text-xs text-muted-foreground">Verified By (admin id)</dt><dd className="font-medium">{data.verifiedById ?? "—"}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">{t("Status")}</dt><dd className="font-medium">{data.verificationStatus}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">{t("Admin Note")}</dt><dd className="font-medium">{fmt(data.verificationNote)}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">{t("Verified At")}</dt><dd className="font-medium">{data.verifiedAt ? formatLocalizedDateTime(data.verifiedAt) : "—"}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">{t("Verified By (admin id)")}</dt><dd className="font-medium">{data.verifiedById ?? "—"}</dd></div>
           </dl>
           <div className="mt-2 space-y-1 text-xs text-muted-foreground">
             {data.certificates.map((c) => (
-              <p key={c.id}>{c.documentType}: {c.status}{c.reviewedAt ? ` • reviewed ${new Date(c.reviewedAt).toLocaleString("en-IN")}` : ""}{c.adminNote ? ` • ${c.adminNote}` : ""}</p>
+              <p key={c.id}>{t(c.documentType)}: {t(c.status)}{c.reviewedAt ? ` • ${t("reviewed")} ${formatLocalizedDateTime(c.reviewedAt)}` : ""}{c.adminNote ? ` • ${c.adminNote}` : ""}</p>
             ))}
           </div>
         </SectionCard>
@@ -250,38 +248,45 @@ function AccountBox(props: {
         (req) => !props.data.certificates.some((c) => c.documentType === req && c.status === "VERIFIED"),
       );
       if (missing.length > 0) {
-        toast.error(`Required documents not verified: ${missing.join(", ")}`);
+        toast.error(formatT("Required documents not verified: {documents}", {
+          documents: missing.map((document) => t(document)).join(", "),
+        }));
         return;
       }
-      if (!window.confirm(`Verify ${props.data.name} as Krushi Adhikari?`)) return;
-    } else if (!window.confirm(`Set ${props.data.name} status to ${props.accountStatus}?`)) {
+      if (!window.confirm(formatT("Verify {name} as Krushi Adhikari?", {
+        name: props.data.name,
+      }))) return;
+    } else if (!window.confirm(formatT("Set {name} status to {status}?", {
+      name: props.data.name,
+      status: t(props.accountStatus),
+    }))) {
       return;
     }
     props.setSaving(true);
     try {
       await adminSetOfficerStatus(props.data.id, props.accountStatus, props.note);
-      toast.success("Officer verification status updated.");
+      toast.success(t("Officer verification status updated."));
       await props.reload();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to update status.");
+      toast.error(t(e instanceof Error ? e.message : "Failed to update status."));
     } finally {
       props.setSaving(false);
     }
   };
   return (
-    <SectionCard title="Verify Officer Account" desc="Required docs must all be VERIFIED first." className="mt-4">
+    <SectionCard title={t("Verify Officer Account")} desc={t("Required docs must all be VERIFIED first.")} className="mt-4">
       <div className="flex flex-wrap gap-2">
         <Select value={props.accountStatus} onValueChange={(v) => props.setAccountStatus(v as OfficerVerificationStatus)}>
           <SelectTrigger className="w-64"><SelectValue /></SelectTrigger>
           <SelectContent>{ACCOUNT_STATUS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
         </Select>
         <Button disabled={props.saving} onClick={() => void save()}>
-          {props.saving ? "Saving…" : "Save Account Status"}
+          {t(props.saving ? "Saving…" : "Save Account Status")}
         </Button>
       </div>
       <div className="mt-3">
-        <Label>Add note</Label>
-        <Textarea className="mt-1.5" rows={3} maxLength={1000} value={props.note} onChange={(e) => props.setNote(e.target.value)} placeholder="Note shared with the officer…" />
+        <Label>{t("Add note")}</Label>
+        <Textarea className="mt-1.5" rows={3} maxLength={1000} value={props.note} onChange={(e) => props.setNote(e.target.value)} placeholder={t("Note shared with the officer…")} />
       </div>
     </SectionCard>
   );
@@ -303,12 +308,12 @@ function ReviewBox(props: {
     props.setSaving(true);
     try {
       await adminReviewCertificate(props.reviewId, props.reviewStatus, props.reviewNote);
-      toast.success("Document review saved.");
+      toast.success(t("Document review saved."));
       props.setReviewId(null);
       props.setReviewNote("");
       await props.reload();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to save review.");
+      toast.error(t(e instanceof Error ? e.message : "Failed to save review."));
     } finally {
       props.setSaving(false);
     }
@@ -316,21 +321,21 @@ function ReviewBox(props: {
   return (
     <Dialog open={props.reviewId != null} onOpenChange={() => props.setReviewId(null)}>
       <DialogContent className="sm:max-w-md">
-        <DialogHeader><DialogTitle>Review document</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>{t("Review document")}</DialogTitle></DialogHeader>
         <div>
-          <Label>Status</Label>
+          <Label>{t("Status")}</Label>
           <Select value={props.reviewStatus} onValueChange={(v) => props.setReviewStatus(v as OfficerVerificationStatus)}>
             <SelectTrigger className="mt-1.5"><SelectValue /></SelectTrigger>
             <SelectContent>{DOC_STATUS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div>
-          <Label>Admin note</Label>
-          <Textarea className="mt-1.5" rows={3} maxLength={1000} value={props.reviewNote} onChange={(e) => props.setReviewNote(e.target.value)} placeholder="e.g. Degree certificate verified." />
+          <Label>{t("Admin note")}</Label>
+          <Textarea className="mt-1.5" rows={3} maxLength={1000} value={props.reviewNote} onChange={(e) => props.setReviewNote(e.target.value)} placeholder={t("e.g. Degree certificate verified.")} />
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => props.setReviewId(null)}>Cancel</Button>
-          <Button disabled={props.saving} onClick={() => void save()}>Save Review</Button>
+          <Button variant="outline" onClick={() => props.setReviewId(null)}>{t("Cancel")}</Button>
+          <Button disabled={props.saving} onClick={() => void save()}>{t("Save Review")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -13,7 +13,7 @@ import { EmptyState, PageHeader, StatCard } from "@/components/skl/common";
 import { SectionCard } from "@/components/skl/common";
 import { adminFetchOfficers } from "@/lib/skl/adminVerification";
 import type { AdminOfficerRow } from "@/lib/skl/adminVerification";
-import { t } from "@/lib/skl/i18n";
+import { formatT, t } from "@/lib/skl/i18n";
 
 const FILTERS = ["All", "Pending", "Verified", "Rejected", "Re-upload Required"];
 const BADGE: Record<string, string> = {
@@ -83,10 +83,10 @@ export function AdminOfficerVerificationPage() {
         </Select>
       </Card>
       {loading ? (
-        <Card className="p-8 text-center text-sm text-muted-foreground">Loading officers…</Card>
+        <Card className="p-8 text-center text-sm text-muted-foreground">{t("Loading officers…")}</Card>
       ) : error ? (
-        <EmptyState icon={Users} title="Could not load officers" desc={error}
-          action={<Button variant="outline" onClick={() => void load()}>Retry</Button>} />
+        <EmptyState icon={Users} title={t("Could not load officers")} desc={error}
+          action={<Button variant="outline" onClick={() => void load()}>{t("Retry")}</Button>} />
       ) : rows.length === 0 ? (
         <EmptyState icon={Users} title={t("No Krushi Adhikaris found")} desc={t("Try a different keyword or filter.")} />
       ) : (
@@ -117,7 +117,7 @@ function OfficerTable(props: {
 }) {
   const { rows, page, totalPages, total, setPage } = props;
   return (
-    <SectionCard title={`${total} Krushi Adhikaris`}>
+    <SectionCard title={formatT("{count} Krushi Adhikaris", { count: total })}>
       <div className="overflow-x-auto">
         <Table>
           <TableHeader>
@@ -138,8 +138,7 @@ function OfficerTable(props: {
                   <Badge variant="secondary" className="rounded-full">{BADGE[r.verificationStatus] ?? r.verificationStatus}</Badge>
                 </TableCell>
                 <TableCell className="text-sm text-muted-foreground">
-                  {r.documentSummary.total} docs • {r.documentSummary.VERIFIED} verified
-                </TableCell>
+                  {r.documentSummary.total}{t(" docs • ")}{r.documentSummary.VERIFIED}{t(" verified\r\n                ")}</TableCell>
                 <TableCell className="text-right">
                   <Link to="/app/$" params={{ _splat: `admin/officers/${r.id}` }}>
                     <Button size="sm" variant="outline">{t("View")}</Button>
@@ -151,10 +150,10 @@ function OfficerTable(props: {
         </Table>
       </div>
       <div className="mt-3 flex items-center justify-between text-sm">
-        <span className="text-muted-foreground">Page {page} of {totalPages}</span>
+        <span className="text-muted-foreground">{t("Page ")}{page}{t(" of ")}{totalPages}</span>
         <div className="flex gap-2">
-          <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>Prev</Button>
-          <Button size="sm" variant="outline" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>Next</Button>
+          <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>{t("Prev")}</Button>
+          <Button size="sm" variant="outline" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>{t("Next")}</Button>
         </div>
       </div>
     </SectionCard>

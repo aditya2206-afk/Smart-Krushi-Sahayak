@@ -68,11 +68,11 @@ function LoginPage() {
         (result.requiresVerification ||
           (result.user.verificationStatus && result.user.verificationStatus !== "VERIFIED"));
       if (needsVerification) {
-        toast.info(result.message ?? "Your Krushi Adhikari account is awaiting admin verification.");
+        toast.info(t(result.message ?? "Your Krushi Adhikari account is awaiting admin verification."));
         navigate({ to: "/app/$", params: { _splat: "officer/verification-status" } });
         return;
       }
-      toast.success("Login successful");
+      toast.success(t("Login successful"));
       navigate({
         to: "/app/$",
         params: { _splat: dashboardPathForRole(result.user.role) },
@@ -89,7 +89,7 @@ function LoginPage() {
       <div className="relative hidden lg:block">
         <img
           src={loginImg}
-          alt="Indian farmer standing in a green farm at sunrise"
+          alt={t("Indian farmer standing in a green farm at sunrise")}
           width={912}
           height={1408}
           className="absolute inset-0 size-full object-cover"
@@ -149,7 +149,7 @@ function LoginPage() {
                   onChange={(e) => setId(e.target.value)}
                   maxLength={255}
                   className="mt-1.5 h-11"
-                  placeholder="you@example.com"
+                  placeholder={t("you@example.com")}
                 />
               </div>
               <div>
@@ -188,24 +188,20 @@ function LoginPage() {
                   type="button"
                   className="text-sm text-primary"
                   onClick={() =>
-                    toast.info("Password reset link sent to your registered mobile number.")
+                    toast.info(t("Password reset link sent to your registered mobile number."))
                   }
                 >
                   {t("Forgot Password?")}
                 </button>
               </div>
               <Button type="submit" className="h-11 w-full text-base" disabled={loading}>
-                {loading ? "Logging in..." : t("Login")}
+                {loading ? t("Logging in...") : t("Login")}
               </Button>
             </form>
 
-            <p className="mt-6 text-center text-sm text-muted-foreground">
-              Use the email and password you registered with. New accounts are
-              created on the Register page.
-            </p>
+            <p className="mt-6 text-center text-sm text-muted-foreground">{t("\r\n              Use the email and password you registered with. New accounts are\r\n              created on the Register page.\r\n            ")}</p>
 
-            <p className="mt-6 text-center text-sm text-muted-foreground">
-              Don't have an account?{" "}
+            <p className="mt-6 text-center text-sm text-muted-foreground">{t("\r\n              Don't have an account?")}{" "}
               <Link to="/register" className="font-semibold text-primary">
                 {t("Register Here")}
               </Link>

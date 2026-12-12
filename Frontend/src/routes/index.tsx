@@ -37,7 +37,7 @@ import { LanguageSelector, Logo } from "@/components/skl/common";
 import { useStore } from "@/lib/skl/store";
 import { SCHEMES, SERVICES, seedProducts, MANDI_PRICES } from "@/lib/skl/data";
 import heroImg from "@/assets/hero-farmer.jpg";
-import { t } from "@/lib/skl/i18n";
+import { formatLocalizedNumber, t } from "@/lib/skl/i18n";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -145,6 +145,12 @@ const STEPS = [
   "Download the verified prescription for offline pickup",
 ];
 
+const LANDING_STATS = [
+  ["12,486+", "Farmers"],
+  ["146", "Krushi Adhikaris"],
+  ["4.8/5", "Satisfaction"],
+] as const;
+
 function Landing() {
   const { t } = useStore();
   const [open, setOpen] = useState(false);
@@ -235,14 +241,10 @@ function Landing() {
               </a>
             </div>
             <div className="mt-8 flex flex-wrap gap-6 text-sm">
-              {[
-                ["12,486+", "Farmers"],
-                ["146", "Krushi Adhikaris"],
-                ["4.8/5", "Satisfaction"],
-              ].map(([v, l]) => (
+              {LANDING_STATS.map(([v, l]) => (
                 <div key={l}>
                   <p className="text-xl font-bold text-forest">{v}</p>
-                  <p className="text-xs text-muted-foreground">{l}</p>
+                  <p className="text-xs text-muted-foreground">{t(l)}</p>
                 </div>
               ))}
             </div>
@@ -251,7 +253,7 @@ function Landing() {
           <div className="relative">
             <img
               src={heroImg}
-              alt="Indian farmer using a smartphone in a green soybean field"
+              alt={t("Indian farmer using a smartphone in a green soybean field")}
               width={1200}
               height={1008}
               className="w-full rounded-3xl object-cover shadow-lift"
@@ -365,7 +367,7 @@ function Landing() {
                 <span className="grid size-8 place-items-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
                   {i + 1}
                 </span>
-                <p className="mt-3 text-sm font-medium">{s}</p>
+                <p className="mt-3 text-sm font-medium">{t(s)}</p>
               </div>
             ))}
           </div>
@@ -395,12 +397,12 @@ function Landing() {
           {SCHEMES.slice(0, 3).map((s) => (
             <Card key={s.id} className="hover-lift gap-0 p-5">
               <div className="flex items-center justify-between">
-                <Badge variant="secondary">{s.gov}</Badge>
+                <Badge variant="secondary">{t(s.gov)}</Badge>
                 <Landmark className="size-4 text-primary" />
               </div>
-              <h3 className="mt-3 font-semibold">{s.name}</h3>
+              <h3 className="mt-3 font-semibold">{t(s.name)}</h3>
               <p className="mt-1 text-sm text-muted-foreground">{t(s.desc)}</p>
-              <p className="mt-3 text-sm font-medium text-forest">{s.benefit}</p>
+              <p className="mt-3 text-sm font-medium text-forest">{t(s.benefit)}</p>
             </Card>
           ))}
         </div>
@@ -434,7 +436,7 @@ function Landing() {
                   <h3 className="mt-0.5 line-clamp-1 font-semibold">{t(p.name)}</h3>
                   <div className="mt-2 flex items-center justify-between">
                     <span className="font-bold text-forest">
-                      ₹{p.price.toLocaleString("en-IN")}/{t(p.unit)}
+                      ₹{formatLocalizedNumber(p.price)}/{t(p.unit)}
                     </span>
                     <span className="flex items-center gap-1 text-xs text-muted-foreground">
                       <Star className="size-3 fill-harvest text-harvest" /> {p.rating}
@@ -449,9 +451,9 @@ function Landing() {
             {MANDI_PRICES.map((m) => (
               <Card key={m.crop} className="gap-0 p-4">
                 <p className="text-xs text-muted-foreground">
-                  {m.crop} • {m.market}
+                  {t(m.crop)} • {t(m.market)}
                 </p>
-                <p className="mt-1 font-bold">₹{m.price.toLocaleString("en-IN")}/qtl</p>
+                <p className="mt-1 font-bold">₹{formatLocalizedNumber(m.price)}/qtl</p>
                 <p className={m.change >= 0 ? "text-xs text-primary" : "text-xs text-destructive"}>
                   {m.change >= 0 ? "▲" : "▼"} {Math.abs(m.change)}%
                 </p>
@@ -475,8 +477,8 @@ function Landing() {
             <Card key={s.id} className="hover-lift gap-0 p-5">
               <div className="flex items-start justify-between">
                 <div>
-                  <h3 className="font-semibold">{s.name}</h3>
-                  <p className="text-xs text-muted-foreground">{s.category}</p>
+                  <h3 className="font-semibold">{t(s.name)}</h3>
+                  <p className="text-xs text-muted-foreground">{t(s.category)}</p>
                 </div>
                 <Badge variant="outline" className="rounded-full">
                   {s.distance}
@@ -484,7 +486,7 @@ function Landing() {
               </div>
               <p className="mt-3 text-sm text-muted-foreground">{s.address}</p>
               <p className="mt-2 text-sm">
-                ⭐ {s.rating} • Open {s.hours}
+                ⭐ {s.rating}{t(" • Open ")}{t(s.hours)}
               </p>
             </Card>
           ))}
@@ -513,7 +515,7 @@ function Landing() {
                 "Available in English, मराठी and हिंदी",
               ].map((x) => (
                 <li key={x} className="flex items-start gap-2 text-sm">
-                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" /> {x}
+                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" /> {t(x)}
                 </li>
               ))}
             </ul>
@@ -544,8 +546,7 @@ function Landing() {
             <SectionHeading eyebrow={t("Contact")} title={t("Talk to our team")} align="left" />
             <div className="mt-6 space-y-3 text-sm">
               <p className="flex items-center gap-2">
-                <Phone className="size-4 text-primary" /> 1800-233-4000 (Toll Free, 8 AM – 8 PM)
-              </p>
+                <Phone className="size-4 text-primary" />{t(" 1800-233-4000 (Toll Free, 8 AM – 8 PM)\n              ")}</p>
               <p className="flex items-center gap-2">
                 <Mail className="size-4 text-primary" /> {t("support@smartkrushisahayak.in")}
               </p>
@@ -559,8 +560,8 @@ function Landing() {
               className="space-y-4"
               onSubmit={(e) => {
                 e.preventDefault();
-                toast.success("Message sent", {
-                  description: "Our team will contact you within 24 hours.",
+                toast.success(t("Message sent"), {
+                  description: t("Our team will contact you within 24 hours."),
                 });
                 (e.target as HTMLFormElement).reset();
               }}

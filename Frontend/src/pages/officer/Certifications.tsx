@@ -114,7 +114,7 @@ export function OfficerCertificationsPage() {
               {c.adminNote && (
                 <p className="mt-3 rounded-lg bg-muted/60 p-3 text-xs">
                   <span className="font-medium">{t("Admin comment")}: </span>
-                  <span className="text-muted-foreground">{t(c.adminNote)}</span>
+                  <span className="text-muted-foreground">{c.adminNote}</span>
                 </p>
               )}
               <div className="mt-3 flex flex-wrap gap-2">
@@ -147,7 +147,7 @@ export function OfficerCertificationsPage() {
       <Dialog open={!!preview} onOpenChange={() => setPreview(null)}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{preview && t(preview.name)}</DialogTitle>
+            <DialogTitle>{preview?.name}</DialogTitle>
           </DialogHeader>
           {preview && <CertificatePreview cert={preview} officer={officer} />}
         </DialogContent>

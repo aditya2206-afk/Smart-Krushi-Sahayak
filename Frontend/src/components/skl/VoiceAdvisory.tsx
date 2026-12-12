@@ -111,7 +111,7 @@ export function VoiceAdvisoryRecorder({
         const blob = new Blob(chunks.current, { type: mr.mimeType || "audio/webm" });
         const maxBytes = maxSizeForMediaType("AUDIO");
         if (blob.size > maxBytes) {
-          toast.error("Recording too large. Maximum size is 15MB.");
+          toast.error(t("Recording too large. Maximum size is 15MB."));
           cleanup();
           return;
         }
@@ -133,8 +133,8 @@ export function VoiceAdvisoryRecorder({
         } catch (err) {
           toast.error(
             err instanceof Error
-              ? err.message
-              : "Failed to upload voice recording. Please try again.",
+              ? t(err.message)
+              : t("Failed to upload voice recording. Please try again."),
           );
         } finally {
           cleanup();

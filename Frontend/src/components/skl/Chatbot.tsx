@@ -129,7 +129,7 @@ export function Chatbot() {
                         : "rounded-bl-sm bg-muted",
                     )}
                   >
-                    {t(m.text)}
+                    {m.from === "bot" ? t(m.text) : m.text}
                     {m.cta && (
                       <Link
                         to="/app/$"
@@ -152,7 +152,7 @@ export function Chatbot() {
                     onClick={() => send(q)}
                     className="rounded-full border border-primary/25 bg-pale px-2.5 py-1 text-[11px] text-forest transition-colors hover:bg-primary/10"
                   >
-                    {q}
+                    {t(q)}
                   </button>
                 ))}
               </div>

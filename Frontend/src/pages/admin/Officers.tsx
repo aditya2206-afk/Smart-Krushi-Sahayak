@@ -647,7 +647,7 @@ export function OfficerDetailPage({ officerId, tab }: { officerId: string; tab?:
               {officer.activity.map((a, i) => (
                 <li key={i}>
                   <span className="absolute -left-[7px] mt-1.5 size-3 rounded-full bg-primary" />
-                  <p className="text-sm font-medium">{t(a.text)}</p>
+                  <p className="text-sm font-medium">{a.text}</p>
                   <p className="text-xs text-muted-foreground">{a.date}</p>
                 </li>
               ))}
@@ -749,7 +749,7 @@ function CertificatePanel({
       {cert.adminNote && (
         <p className="mt-3 rounded-xl bg-muted/60 p-3 text-xs text-muted-foreground">
           <span className="font-medium text-foreground">{t("Admin note")}: </span>
-          {t(cert.adminNote)}
+          {cert.adminNote}
         </p>
       )}
       <div className="mt-4 flex flex-wrap gap-2">

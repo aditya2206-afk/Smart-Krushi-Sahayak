@@ -91,7 +91,7 @@ import {
   type BackendProduct,
   type BackendProductCategory,
 } from "@/lib/skl/products";
-import { t } from "@/lib/skl/i18n";
+import { formatLocalizedDateLabel, formatT, t } from "@/lib/skl/i18n";
 
 export const BUYER = "Mahesh Traders";
 const BUYER_TYPE = "Wholesaler";
@@ -690,7 +690,7 @@ export function BuyerDashboard() {
   return (
     <>
       <PageHeader
-        title={displayName ? `Welcome, ${displayName}! 👋` : `Welcome! 👋`}
+        title={displayName ? formatT("Welcome, {name}! 👋", { name: displayName }) : t("Welcome! 👋")}
         subtitle={t("Discover fresh agricultural produce and buy directly from sellers.")}
         breadcrumb={[t("Buyer"), t("Dashboard")]}
       />
@@ -1962,7 +1962,7 @@ export function BuyerSellerDetail({ sellerId }: { sellerId: string }) {
             />
             <Row label={t("Phone")} value={profile.phone} />
           </dl>
-          <p className="mt-3 text-sm text-muted-foreground">{t(profile.about)}</p>
+          <p className="mt-3 text-sm text-muted-foreground">{profile.about}</p>
           <p className="mt-2 text-xs text-muted-foreground">
             {t("Main Crops")}: {profile.crops.map((c) => t(c)).join(", ")}
           </p>
@@ -2008,7 +2008,7 @@ export function BuyerSellerDetail({ sellerId }: { sellerId: string }) {
                         ))}
                       </span>
                     </div>
-                    <p className="mt-1 text-sm text-muted-foreground">{t(r.text)}</p>
+                    <p className="mt-1 text-sm text-muted-foreground">{r.text}</p>
                   </div>
                 ))}
               </div>
@@ -2055,7 +2055,7 @@ export function BuyerMessagesPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-semibold">{e.seller}</span>
                 <Badge variant="secondary">{t(e.product)}</Badge>
-                <span className="ml-auto text-xs text-muted-foreground">{t(e.time)}</span>
+                <span className="ml-auto text-xs text-muted-foreground">{formatLocalizedDateLabel(e.time)}</span>
               </div>
               <div className="mt-2 space-y-2">
                 {e.messages.map((m, i) => (
@@ -2063,7 +2063,7 @@ export function BuyerMessagesPage() {
                     key={i}
                     className={`rounded-xl p-3 text-sm ${m.from === "buyer" ? "bg-pale/60" : "bg-muted"}`}
                   >
-                    <b>{m.from === "buyer" ? t("You") : e.seller}:</b> {t(m.text)}
+                    <b>{m.from === "buyer" ? t("You") : e.seller}:</b> {m.text}
                   </p>
                 ))}
               </div>
@@ -2073,7 +2073,7 @@ export function BuyerMessagesPage() {
                   value={drafts[e.id] ?? ""}
                   onChange={(ev) => setDrafts({ ...drafts, [e.id]: ev.target.value })}
                   placeholder={t("Type your message")}
-                  aria-label={`Message ${e.seller}`}
+                  aria-label={formatT("Message {seller}", { seller: e.seller })}
                 />
                 <Button
                   onClick={() => {
@@ -2203,7 +2203,7 @@ export function BuyerMarketPricesPage() {
                   <TableCell>
                     <TrendBadge trend={trendOf(m.change)} change={m.change} />
                   </TableCell>
-                  <TableCell className="text-muted-foreground">{t(m.updated)}</TableCell>
+                  <TableCell className="text-muted-foreground">{formatLocalizedDateLabel(m.updated)}</TableCell>
                   <TableCell className="text-right">
                     <Button
                       size="sm"

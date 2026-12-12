@@ -10,7 +10,7 @@ import { PageHeader } from "@/components/skl/common";
 import { useStore } from "@/lib/skl/store";
 import { cropImages } from "@/lib/skl/data";
 import { cn } from "@/lib/utils";
-import { t } from "@/lib/skl/i18n";
+import { formatLocalizedDateLabel, t } from "@/lib/skl/i18n";
 
 const FARMERS = [
   {
@@ -84,11 +84,11 @@ export function ChatPage({ as }: { as: "farmer" | "officer" }) {
   return (
     <>
       <PageHeader
-        title={as === "farmer" ? "Chat with Expert" : "Chat with Farmers"}
+        title={t(as === "farmer" ? "Chat with Expert" : "Chat with Farmers")}
         subtitle={
           as === "farmer"
-            ? "Direct conversation with your assigned Krushi Adhikari."
-            : "Answer follow-up questions from farmers in your district."
+            ? t("Direct conversation with your assigned Krushi Adhikari.")
+            : t("Answer follow-up questions from farmers in your district.")
         }
         breadcrumb={["Dashboard", "Chat"]}
       />
@@ -124,7 +124,7 @@ export function ChatPage({ as }: { as: "farmer" | "officer" }) {
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-2">
                       <span className="truncate text-sm font-semibold">{f.name}</span>
-                      <span className="ml-auto text-[10px] text-muted-foreground">{f.time}</span>
+                      <span className="ml-auto text-[10px] text-muted-foreground">{formatLocalizedDateLabel(f.time)}</span>
                     </span>
                     <span className="block truncate text-xs text-muted-foreground">{f.last}</span>
                     <span className="mt-1 flex items-center gap-2">
@@ -133,8 +133,7 @@ export function ChatPage({ as }: { as: "farmer" | "officer" }) {
                       </Badge>
                       {f.unread > 0 && (
                         <Badge className="h-4 rounded-full px-1.5 text-[10px]">
-                          {f.unread} new
-                        </Badge>
+                          {f.unread}{t(" new\r\n                        ")}</Badge>
                       )}
                     </span>
                   </span>
@@ -159,7 +158,7 @@ export function ChatPage({ as }: { as: "farmer" | "officer" }) {
                 {as === "farmer" ? "Dr. S. K. Deshmukh" : active}
               </p>
               <p className="text-xs text-muted-foreground sm:text-sm">
-                {as === "farmer" ? "Krushi Adhikari" : "Farmer • Solapur"} ·{" "}
+                {as === "farmer" ? t("Krushi Adhikari") : <>{t("Farmer")} • {t("Solapur")}</>} ·{" "}
                 <span className="text-primary">{t("\ud83d\udfe2 Online")}</span>
               </p>
             </div>
@@ -167,7 +166,7 @@ export function ChatPage({ as }: { as: "farmer" | "officer" }) {
               variant="outline"
               size="sm"
               className="shrink-0 gap-1.5"
-              onClick={() => toast.info("Voice call is simulated in this prototype.")}
+              onClick={() => toast.info(t("Voice call is simulated in this prototype."))}
             >
               <Phone className="size-4" />{" "}
               <span className="hidden sm:inline">{t("Voice Call")}</span>
@@ -176,7 +175,7 @@ export function ChatPage({ as }: { as: "farmer" | "officer" }) {
               variant="ghost"
               size="sm"
               className="shrink-0 gap-1.5"
-              onClick={() => toast.info("Opening profile (demo)")}
+              onClick={() => toast.info(t("Opening profile (demo)"))}
             >
               <UserCircle className="size-4" />{" "}
               <span className="hidden sm:inline">{t("Profile")}</span>
@@ -201,18 +200,18 @@ export function ChatPage({ as }: { as: "farmer" | "officer" }) {
                     {m.image && (
                       <img
                         src={m.image}
-                        alt="Shared crop"
+                        alt={t("Shared crop")}
                         className="mb-2 h-auto max-h-72 w-full max-w-[18rem] rounded-lg object-cover"
                       />
                     )}
-                    <p>{t(m.text)}</p>
+                    <p>{m.text}</p>
                     <p
                       className={cn(
                         "mt-1 text-[10px]",
                         m.from === me ? "text-white/70" : "text-muted-foreground",
                       )}
                     >
-                      {m.time}
+                      {formatLocalizedDateLabel(m.time)}
                     </p>
                   </div>
                 </div>
@@ -257,7 +256,7 @@ export function ChatPage({ as }: { as: "farmer" | "officer" }) {
               size="icon"
               className="shrink-0"
               aria-label={t("Record voice")}
-              onClick={() => toast.success("Voice note attached (demo)")}
+              onClick={() => toast.success(t("Voice note attached (demo)"))}
             >
               <Mic className="size-5" />
             </Button>

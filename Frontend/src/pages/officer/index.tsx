@@ -68,7 +68,7 @@ import {
   type BackendQuery,
   type OfficerQueryFilters,
 } from "@/lib/skl/queries";
-import { t } from "@/lib/skl/i18n";
+import { formatT, t } from "@/lib/skl/i18n";
 import { useStore } from "@/lib/skl/store";
 
 const CHART_COLORS = ["#2E7D32", "#66BB6A", "#F9A825", "#26A69A", "#8D6E63", "#5C6BC0"];
@@ -103,13 +103,13 @@ export function OfficerDashboard() {
   return (
     <>
       <PageHeader
-        title={displayName ? `Welcome, ${displayName}! 👋` : `Welcome! 👋`}
+        title={displayName ? formatT("Welcome, {name}! 👋", { name: displayName }) : t("Welcome! 👋")}
         subtitle={t(
           "Agriculture Officer \u2022 Solapur District \u2022 Soybean, Cotton & Pulses specialist",
         )}
         breadcrumb={["Krushi Adhikari", "Dashboard"]}
         action={
-          <Button className="gap-2" onClick={() => toast.success("Availability set to Online")}>
+          <Button className="gap-2" onClick={() => toast.success(t("Availability set to Online"))}>
             {t("Mark Available")}
           </Button>
         }
@@ -227,9 +227,9 @@ export function OfficerDashboard() {
                 className="flex flex-wrap items-center gap-3 rounded-xl border p-3 transition-colors hover:bg-muted/60"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{t(x.title)}</p>
+                  <p className="truncate text-sm font-medium">{x.title}</p>
                   <p className="text-xs text-muted-foreground">
-                    {x.farmer?.name ?? "Farmer"} • {x.cropName} • {formatQueryDate(x.createdAt)}
+                  {x.farmer?.name ?? t("Farmer")} • {t(x.cropName)} • {formatQueryDate(x.createdAt)}
                   </p>
                 </div>
                 <StatusBadge status={x.status} />
@@ -321,9 +321,9 @@ export function OfficerQueriesPage({
     try {
       const updated = await updateOfficerQueryStatus(query.id, "IN_REVIEW");
       setBackendQueries((prev) => prev.map((x) => (x.id === updated.id ? { ...x, ...updated } : x)));
-      toast.success(`Query #${query.id} marked as In Review`);
+      toast.success(formatT("Query #{id} marked as In Review", { id: query.id }));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update status.");
+      toast.error(t(err instanceof Error ? err.message : "Failed to update status."));
     }
   };
 
@@ -451,23 +451,21 @@ export function OfficerQueriesPage({
                     <StatusBadge status={x.status} />
                     <Badge variant="outline">{x.priority}</Badge>
                   </div>
-                  <h3 className="mt-2 font-semibold">{t(x.title)}</h3>
-                  <p className="line-clamp-2 text-sm text-muted-foreground">{t(x.description)}</p>
+                  <h3 className="mt-2 font-semibold">{x.title}</h3>
+                  <p className="line-clamp-2 text-sm text-muted-foreground">{x.description}</p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {x.farmer?.name ?? "Farmer"} • {x.cropName} • {x.category} •{" "}
+                    {x.farmer?.name ?? t("Farmer")} • {t(x.cropName)} • {t(x.category)} •{" "}
                     {formatQueryDate(x.createdAt)}
                   </p>
                   {(x.mediaAssets ?? []).length > 0 && (
                     <div className="mt-2 flex gap-2 items-center">
                       {(x.mediaAssets ?? []).filter((m) => m.mediaType === "IMAGE").length > 0 && (
                         <span className="text-xs text-muted-foreground">
-                          <Image className="size-3.5 mr-1" /> {(x.mediaAssets ?? []).filter((m) => m.mediaType === "IMAGE").length} image(s)
-                        </span>
+                          <Image className="size-3.5 mr-1" /> {(x.mediaAssets ?? []).filter((m) => m.mediaType === "IMAGE").length}{t(" image(s)\r\n                        ")}</span>
                       )}
                       {(x.mediaAssets ?? []).filter((m) => m.mediaType === "AUDIO").length > 0 && (
                         <span className="text-xs text-muted-foreground">
-                          <Mic className="size-3.5 mr-1" /> {(x.mediaAssets ?? []).filter((m) => m.mediaType === "AUDIO").length} voice recording(s)
-                        </span>
+                          <Mic className="size-3.5 mr-1" /> {(x.mediaAssets ?? []).filter((m) => m.mediaType === "AUDIO").length}{t(" voice recording(s)\r\n                        ")}</span>
                       )}
                     </div>
                   )}
@@ -516,19 +514,19 @@ function AnswerQuery({
     try {
       const updated = await updateOfficerQueryStatus(query.id, "IN_REVIEW");
       onChanged(updated);
-      toast.success(`Query #${query.id} marked as In Review`);
+      toast.success(formatT("Query #{id} marked as In Review", { id: query.id }));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update status.");
+      toast.error(t(err instanceof Error ? err.message : "Failed to update status."));
     }
   };
 
   const submit = async () => {
     if (f.diagnosis.trim().length < 5) {
-      toast.error("Enter a diagnosis");
+      toast.error(t("Enter a diagnosis"));
       return;
     }
     if (f.recommendation.trim().length < 10) {
-      toast.error("Describe the treatment plan");
+      toast.error(t("Describe the treatment plan"));
       return;
     }
     setSubmitting(true);
@@ -541,10 +539,10 @@ function AnswerQuery({
         additionalNotes: f.additionalNotes.trim(),
       });
       onChanged(result.query);
-      toast.success("Recommendation sent to farmer");
+      toast.success(t("Recommendation sent to farmer"));
       onBack();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to submit recommendation.");
+      toast.error(t(err instanceof Error ? err.message : "Failed to submit recommendation."));
     } finally {
       setSubmitting(false);
     }
@@ -556,7 +554,7 @@ function AnswerQuery({
         <ArrowLeft className="size-4" /> {t("Back to queries")}
       </Button>
       <PageHeader
-        title={t(query.title)}
+        title={query.title}
         subtitle={`#${query.id} • ${query.farmer?.name ?? "Farmer"} • ${query.cropName} • ${query.category}`}
         breadcrumb={["Queries", `#${query.id}`]}
       />
@@ -590,7 +588,7 @@ function AnswerQuery({
                 <dd className="font-medium">{formatQueryDate(query.createdAt)}</dd>
               </div>
             </dl>
-            <p className="mt-3 text-sm">{t(query.description)}</p>
+            <p className="mt-3 text-sm">{query.description}</p>
             {query.recommendation && (
               <p className="mt-3 rounded-xl bg-warning/10 p-3 text-xs text-muted-foreground">
               </p>
@@ -598,14 +596,14 @@ function AnswerQuery({
                 {t("This query already has a recommendation. Submitting again is blocked by the server.")}
             {(query.mediaAssets ?? []).length > 0 && (
               <div className="mt-4">
-                <h4 className="text-xs font-semibold mb-2">Attached Media</h4>
+                <h4 className="text-xs font-semibold mb-2">{t("Attached Media")}</h4>
                 <div className="grid gap-3 sm:grid-cols-3">
                   {(query.mediaAssets ?? []).filter((m) => m.mediaType === "IMAGE").map((img, i) => (
                     <div key={i} className="relative group rounded-xl border overflow-hidden">
                       <a href={img.secureUrl} target="_blank" rel="noopener noreferrer">
                         <img
                           src={img.secureUrl}
-                          alt={`Crop image ${i + 1}`}
+                          alt={formatT("Crop image {index}", { index: i + 1 })}
                           className="w-full h-32 object-cover hover:opacity-90 transition-opacity"
                         />
                       </a>
@@ -616,7 +614,7 @@ function AnswerQuery({
                     <div key={i} className="rounded-xl border p-3">
                       <audio src={aud.secureUrl} controls className="w-full" />
                       <p className="text-[10px] text-muted-foreground pt-1 truncate">{aud.originalName}</p>
-                      <p className="text-[10px] text-muted-foreground">{aud.format.toUpperCase()} \u2022 {(aud.bytes / 1024).toFixed(1)} KB</p>
+                      <p className="text-[10px] text-muted-foreground">{aud.format.toUpperCase()} • {(aud.bytes / 1024).toFixed(1)} KB</p>
                     </div>
                   ))}
                 </div>
@@ -726,7 +724,7 @@ export function OfficerReportsPage() {
           <Button
             variant="outline"
             className="gap-2"
-            onClick={() => toast.success("Report exported as PDF (demo)")}
+            onClick={() => toast.success(t("Report exported as PDF (demo)"))}
           >
             <Download className="size-4" /> {t("Export")}
           </Button>
@@ -890,8 +888,7 @@ export function DiseasesPage() {
                   variant="outline"
                   className={`rounded-full ${d.severity === "High" ? "border-destructive/30 bg-destructive/10 text-destructive" : "border-warning/30 bg-warning/15 text-warning"}`}
                 >
-                  {d.severity} severity
-                </Badge>
+                  {d.severity}{t(" severity\r\n                ")}</Badge>
               </div>
               <h3 className="mt-3 font-semibold">{d.name}</h3>
               <p className="mt-2 text-sm">
@@ -965,8 +962,8 @@ export function OfficerCropsPage() {
               <p className="text-xs text-muted-foreground">
                 {c.season} • {c.duration}
               </p>
-              <p className="mt-2 text-sm">Varieties: {c.varieties}</p>
-              <p className="text-sm">Expected yield: {c.yield}</p>
+              <p className="mt-2 text-sm">{t("Varieties: ")}{c.varieties}</p>
+              <p className="text-sm">{t("Expected yield: ")}{c.yield}</p>
               <Button
                 variant="outline"
                 size="sm"
@@ -982,7 +979,7 @@ export function OfficerCropsPage() {
       <Dialog open={!!open} onOpenChange={() => setOpen(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{open} — Package of Practices</DialogTitle>
+            <DialogTitle>{open}{t(" — Package of Practices")}</DialogTitle>
           </DialogHeader>
           <ol className="list-decimal space-y-2 pl-5 text-sm">
             <li>{t("Deep ploughing followed by two harrowings before sowing.")}</li>

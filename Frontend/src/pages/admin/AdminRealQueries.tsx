@@ -25,7 +25,7 @@ import {
   PaginationControls,
   SectionCard,
 } from "@/components/skl/common";
-import { t } from "@/lib/skl/i18n";
+import { formatT, t } from "@/lib/skl/i18n";
 import { fetchAdminQueries } from "@/lib/skl/adminMonitor";
 import { formatQueryDate, type BackendQuery } from "@/lib/skl/queries";
 
@@ -64,11 +64,11 @@ export function AdminRealQueriesPage() {
 
   return (
     <>
-      <PageHeader title="Farmer Queries" subtitle={t("Monitor farmer to officer workflow.")} breadcrumb={["Admin", "Queries"]} />
+      <PageHeader title={t("Farmer Queries")} subtitle={t("Monitor farmer to officer workflow.")} breadcrumb={["Admin", "Queries"]} />
       <Card className="mb-4 flex flex-col gap-3 p-4 md:flex-row">
         <div className="relative flex-1">
           <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="Search title, crop" className="pl-9" />
+          <Input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder={t("Search title, crop")} className="pl-9" />
         </div>
         <Select value={status} onValueChange={(v) => { setStatus(v); setPage(1); }}>
           <SelectTrigger className="md:w-48"><SelectValue /></SelectTrigger>
@@ -79,24 +79,24 @@ export function AdminRealQueriesPage() {
           </SelectContent>
         </Select>
       </Card>
-      {loading && <LoaderState label="Loading queries..." />}
-      {!loading && error && <ErrorState title="Failed to load queries" desc={error} />}
+      {loading && <LoaderState label={t("Loading queries...")} />}
+      {!loading && error && <ErrorState title={t("Failed to load queries")} desc={error} />}
       {!loading && !error && queries.length === 0 && (
-        <EmptyState icon={ClipboardList} title="No queries found" desc="Try different filters." />
+        <EmptyState icon={ClipboardList} title={t("No queries found")} desc={t("Try different filters.")} />
       )}
       {!loading && !error && queries.length > 0 && (
-        <SectionCard title={`${total} Queries`}>
+        <SectionCard title={formatT("{count} Queries", { count: total })}>
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>ID</TableHead>
-                  <TableHead>Farmer</TableHead>
-                  <TableHead>Title</TableHead>
-                  <TableHead>Crop</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Officer</TableHead>
-                  <TableHead>Created</TableHead>
+                  <TableHead>{t("ID")}</TableHead>
+                  <TableHead>{t("Farmer")}</TableHead>
+                  <TableHead>{t("Title")}</TableHead>
+                  <TableHead>{t("Crop")}</TableHead>
+                  <TableHead>{t("Status")}</TableHead>
+                  <TableHead>{t("Officer")}</TableHead>
+                  <TableHead>{t("Created")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>

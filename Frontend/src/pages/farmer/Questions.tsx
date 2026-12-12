@@ -20,7 +20,7 @@ import {
   type BackendQuery,
   type BackendQueryStatus,
 } from "@/lib/skl/queries";
-import { t } from "@/lib/skl/i18n";
+import { formatT, t } from "@/lib/skl/i18n";
 
 const TABS: { label: string; value: BackendQueryStatus | "ALL" }[] = [
   { label: "All", value: "ALL" },
@@ -131,11 +131,10 @@ export function MyQuestionsPage() {
                     <Badge variant="outline">{x.priority}</Badge>
                     <StatusBadge status={x.status} />
                   </div>
-                  <p className="mt-1 font-semibold">{t(x.title)}</p>
-                  <p className="line-clamp-1 text-sm text-muted-foreground">{t(x.description)}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Submitted {formatQueryDate(x.createdAt)}
-                    {x.answeredAt ? ` • Answered ${formatQueryDate(x.answeredAt)}` : ""}
+                  <p className="mt-1 font-semibold">{x.title}</p>
+                  <p className="line-clamp-1 text-sm text-muted-foreground">{x.description}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{t("\r\n                    Submitted ")}{formatQueryDate(x.createdAt)}
+                    {x.answeredAt ? <> • {t("Answered")} {formatQueryDate(x.answeredAt)}</> : ""}
                   </p>
                 </div>
                 <Button variant="outline" size="sm">
@@ -161,7 +160,7 @@ export function QueryDetail({ query, onBack }: { query: BackendQuery; onBack: ()
         <ArrowLeft className="size-4" /> {t("Back to My Questions")}
       </button>
       <PageHeader
-        title={t(query.title)}
+        title={query.title}
         subtitle={`#${query.id} • ${query.cropName} • ${query.category}`}
         breadcrumb={["Dashboard", "My Questions", `#${query.id}`]}
         action={<StatusBadge status={query.status} />}
@@ -189,19 +188,19 @@ export function QueryDetail({ query, onBack }: { query: BackendQuery; onBack: ()
               </div>
               <div className="sm:col-span-2">
                 <dt className="text-xs text-muted-foreground">{t("Problem Description")}</dt>
-                <dd className="mt-1 text-sm">{t(query.description)}</dd>
+                <dd className="mt-1 text-sm">{query.description}</dd>
               </div>
             </dl>
             {(query.mediaAssets ?? []).length > 0 && (
               <div className="mt-4">
-                <h4 className="text-xs font-semibold mb-2">Attached Media</h4>
+                <h4 className="text-xs font-semibold mb-2">{t("Attached Media")}</h4>
                 <div className="grid gap-3 sm:grid-cols-3">
                   {(query.mediaAssets ?? []).filter((m) => m.mediaType === "IMAGE").map((img, i) => (
                     <div key={i} className="relative group rounded-xl border overflow-hidden">
                       <a href={img.secureUrl} target="_blank" rel="noopener noreferrer">
                         <img
                           src={img.secureUrl}
-                          alt={`Crop image ${i + 1}`}
+                          alt={formatT("Crop image {index}", { index: i + 1 })}
                           className="w-full h-32 object-cover hover:opacity-90 transition-opacity"
                         />
                       </a>
@@ -212,12 +211,12 @@ export function QueryDetail({ query, onBack }: { query: BackendQuery; onBack: ()
                     <div key={i} className="rounded-xl border p-3">
                       <audio src={aud.secureUrl} controls className="w-full" />
                       <p className="text-[10px] text-muted-foreground pt-1 truncate">{aud.originalName}</p>
-                      <p className="text-[10px] text-muted-foreground">{aud.format.toUpperCase()} \u2022 {(aud.bytes / 1024).toFixed(1)} KB</p>
+                      <p className="text-[10px] text-muted-foreground">{aud.format.toUpperCase()} • {(aud.bytes / 1024).toFixed(1)} KB</p>
                     </div>
                   ))}
                 </div>
                 {(query.mediaAssets ?? []).length === 0 && (
-                  <p className="text-xs text-muted-foreground italic">No media attachments.</p>
+                  <p className="text-xs text-muted-foreground italic">{t("No media attachments.")}</p>
                 )}
               </div>
             )}
@@ -226,7 +225,7 @@ export function QueryDetail({ query, onBack }: { query: BackendQuery; onBack: ()
           {rec ? (
             <SectionCard
               title={t("Expert Recommendation")}
-              desc={`Shared on ${formatQueryDate(rec.createdAt)}`}
+              desc={formatT("Shared on {date}", { date: formatQueryDate(rec.createdAt) })}
             >
               <Badge className="rounded-full gap-1">
                 <BadgeCheck className="size-3" /> {t("Provided by verified Krushi Adhikari")}
@@ -250,16 +249,13 @@ export function QueryDetail({ query, onBack }: { query: BackendQuery; onBack: ()
                   <Block label={t("Additional Notes")} value={rec.additionalNotes} />
                 )}
                 <p className="text-xs text-muted-foreground">
-                  — {rec.officer?.name ?? "Krushi Adhikari"}, Krushi Adhikari
-                </p>
+                  — {rec.officer?.name ?? t("Krushi Adhikari")}{t(", Krushi Adhikari\r\n                ")}</p>
               </div>
             </SectionCard>
           ) : (
             <Card className="gap-0 border-dashed p-8 text-center">
               <p className="font-medium">{t("Recommendation not received yet")}</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Your query is with the district Krushi Adhikari team.
-              </p>
+              <p className="mt-1 text-sm text-muted-foreground">{t("\r\n                Your query is with the district Krushi Adhikari team.\r\n              ")}</p>
             </Card>
           )}
         </div>

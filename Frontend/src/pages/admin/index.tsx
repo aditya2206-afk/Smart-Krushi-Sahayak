@@ -93,16 +93,12 @@ import {
   SCHEMES,
   SERVICES,
 } from "@/lib/skl/data";
-import { t } from "@/lib/skl/i18n";
+import { formatLocalizedDateLabel, formatLocalizedNumber, formatT, t } from "@/lib/skl/i18n";
 
 const COLORS = ["#2E7D32", "#66BB6A", "#F9A825", "#26A69A", "#8D6E63", "#5C6BC0"];
 
 function formatMandiDate(value: string | null | undefined): string {
-  if (!value) return "Not available";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? value
-    : date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  return value ? formatLocalizedDateLabel(value) : t("Not available");
 }
 
 function MandiImportPanel() {
@@ -161,9 +157,12 @@ function MandiImportPanel() {
     try {
       const result = await uploadMandiFile(file);
       await refreshImportStatus();
-      toast.success(
-        `Import completed: ${result.imported} new, ${result.updated} updated, ${result.rejected} rejected. Reporting date: ${formatMandiDate(result.latestReportingDate)}.`,
-      );
+      toast.success(formatT("Import completed: {imported} new, {updated} updated, {rejected} rejected. Reporting date: {date}.", {
+        imported: formatLocalizedNumber(result.imported),
+        updated: formatLocalizedNumber(result.updated),
+        rejected: formatLocalizedNumber(result.rejected),
+        date: formatMandiDate(result.latestReportingDate),
+      }));
       setFile(null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Mandi import failed.");
@@ -178,9 +177,12 @@ function MandiImportPanel() {
     try {
       const result = await syncMandiSource();
       await refreshImportStatus();
-      toast.success(
-        `Source sync completed: ${result.imported} new, ${result.updated} updated, ${result.rejected} rejected. Reporting date: ${formatMandiDate(result.latestReportingDate)}.`,
-      );
+      toast.success(formatT("Source sync completed: {imported} new, {updated} updated, {rejected} rejected. Reporting date: {date}.", {
+        imported: formatLocalizedNumber(result.imported),
+        updated: formatLocalizedNumber(result.updated),
+        rejected: formatLocalizedNumber(result.rejected),
+        date: formatMandiDate(result.latestReportingDate),
+      }));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Mandi source sync failed.");
     } finally {
@@ -190,35 +192,27 @@ function MandiImportPanel() {
 
   return (
     <SectionCard
-      title="Mandi price data import"
-      desc="Admin-only daily source sync and manual XML/CSV import."
+      title={t("Mandi price data import")}
+      desc={t("Admin-only daily source sync and manual XML/CSV import.")}
       className="mt-4"
     >
       <div className="space-y-4 p-4">
-        <div className="rounded-lg border border-sky-300 bg-sky-50 p-3 text-sm text-sky-950">
-          Daily source sync uses the documented data.gov.in API and requires
-          {" "}DATA_GOV_IN_API_KEY in the backend environment. The source does not provide a price unit.
-          XML and CSV uploads remain available as a manual fallback.
-        </div>
-        <p className="text-sm text-muted-foreground">
-          Sync the latest available Maharashtra records from{" "}
+        <div className="rounded-lg border border-sky-300 bg-sky-50 p-3 text-sm text-sky-950">{t("\r\n          Daily source sync uses the documented data.gov.in API and requires\r\n          ")}{" "}{t("DATA_GOV_IN_API_KEY in the backend environment. The source does not provide a price unit.\r\n          XML and CSV uploads remain available as a manual fallback.\r\n        ")}</div>
+        <p className="text-sm text-muted-foreground">{t("\r\n          Sync the latest available Maharashtra records from")}{" "}
           <a
             className="text-forest underline"
             href="https://data.gov.in/resource/current-daily-price-various-commodities-various-markets-mandi"
             target="_blank"
             rel="noreferrer"
-          >
-            the official data.gov.in resource
-          </a>
-          {" "}. Reporting dates come from the records themselves and may differ by market.
-        </p>
+          >{t("\r\n            the official data.gov.in resource\r\n          ")}</a>
+          {" "}{t(". Reporting dates come from the records themselves and may differ by market.\r\n        ")}</p>
         <Button onClick={() => void syncSource()} disabled={syncing || uploading}>
           <RefreshCw className="mr-2 size-4" />
-          {syncing ? "Syncing source…" : "Sync latest source data"}
+          {t(syncing ? "Syncing source…" : "Sync latest source data")}
         </Button>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <div className="flex-1 space-y-1.5">
-            <Label htmlFor="mandi-import-file">Official mandi data file</Label>
+            <Label htmlFor="mandi-import-file">{t("Official mandi data file")}</Label>
             <Input
               id="mandi-import-file"
               type="file"
@@ -232,24 +226,24 @@ function MandiImportPanel() {
           </div>
           <Button onClick={() => void submitImport()} disabled={!file || uploading || syncing}>
             <Upload className="mr-2 size-4" />
-            {uploading ? "Importing…" : "Upload and import"}
+            {t(uploading ? "Importing…" : "Upload and import")}
           </Button>
         </div>
-        {file ? <p className="text-xs text-muted-foreground">Selected: {file.name}</p> : null}
+        {file ? <p className="text-xs text-muted-foreground">{t("Selected: ")}{file.name}</p> : null}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
 
         <div className="grid gap-3 sm:grid-cols-3">
           <Card className="gap-0 p-3">
-            <p className="text-xs text-muted-foreground">Latest source reporting date</p>
+            <p className="text-xs text-muted-foreground">{t("Latest source reporting date")}</p>
             <p className="font-semibold">{formatMandiDate(latest?.latestSourceReportingDate)}</p>
           </Card>
           <Card className="gap-0 p-3">
-            <p className="text-xs text-muted-foreground">Latest successful import</p>
+            <p className="text-xs text-muted-foreground">{t("Latest successful import")}</p>
             <p className="font-semibold">{formatMandiDate(latest?.latestSuccessfulImportAt)}</p>
           </Card>
           <Card className="gap-0 p-3">
-            <p className="text-xs text-muted-foreground">Latest import status</p>
-            <p className="font-semibold">{latest?.importStatus ?? (loading ? "Loading…" : "Not imported")}</p>
+            <p className="text-xs text-muted-foreground">{t("Latest import status")}</p>
+            <p className="font-semibold">{t(latest?.importStatus ?? (loading ? "Loading…" : "Not imported"))}</p>
           </Card>
         </div>
 
@@ -258,21 +252,21 @@ function MandiImportPanel() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Started</TableHead>
-                  <TableHead>File</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Read</TableHead>
-                  <TableHead>Imported</TableHead>
-                  <TableHead>Updated</TableHead>
-                  <TableHead>Rejected</TableHead>
-                  <TableHead>Reporting date</TableHead>
+                  <TableHead>{t("Started")}</TableHead>
+                  <TableHead>{t("File")}</TableHead>
+                  <TableHead>{t("Status")}</TableHead>
+                  <TableHead>{t("Read")}</TableHead>
+                  <TableHead>{t("Imported")}</TableHead>
+                  <TableHead>{t("Updated")}</TableHead>
+                  <TableHead>{t("Rejected")}</TableHead>
+                  <TableHead>{t("Reporting date")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {runs.slice(0, 5).map((run) => (
                   <TableRow key={run.id}>
                     <TableCell>{formatMandiDate(run.startedAt)}</TableCell>
-                    <TableCell>{run.fileName ?? "Source download"}</TableCell>
+                    <TableCell>{run.fileName ?? t("Source download")}</TableCell>
                     <TableCell>{run.status}</TableCell>
                     <TableCell>{run.recordsRead}</TableCell>
                     <TableCell>{run.recordsImported}</TableCell>
@@ -319,14 +313,14 @@ export function AdminDashboard() {
   return (
     <>
       <PageHeader
-        title={displayName ? `Welcome, ${displayName}! 👋` : `Welcome! 👋`}
+        title={displayName ? formatT("Welcome, {name}! 👋", { name: displayName }) : t("Welcome! 👋")}
         subtitle={t("Smart Krushi Sahayak • Live platform data from PostgreSQL")}
         breadcrumb={["Admin", "Dashboard"]}
         action={
           <Button
             variant="outline"
             className="gap-2"
-            onClick={() => toast.success("Snapshot exported (demo)")}
+            onClick={() => toast.success(t("Snapshot exported (demo)"))}
           >
             <Download className="size-4" /> {t("Export")}
           </Button>
@@ -341,26 +335,26 @@ export function AdminDashboard() {
         <StatCard
           icon={Users}
           label={t("Total Users")}
-          value={String(dashboard.totalUsers)}
-          hint={t(`${dashboard.activeUsers} active • ${dashboard.inactiveUsers} inactive`)}
+          value={formatLocalizedNumber(dashboard.totalUsers)}
+          hint={`${formatLocalizedNumber(dashboard.activeUsers)} ${t("active")} • ${formatLocalizedNumber(dashboard.inactiveUsers)} ${t("inactive")}`}
         />
         <StatCard
           icon={Sprout}
           label={t("Farmers")}
-          value={String(dashboard.farmers)}
+          value={formatLocalizedNumber(dashboard.farmers)}
           hint={t("Registered farmers")}
           tone="forest"
         />
         <StatCard
           icon={Store}
           label={t("Sellers")}
-          value={String(dashboard.sellers)}
+          value={formatLocalizedNumber(dashboard.sellers)}
           hint={t("Produce sellers")}
         />
         <StatCard
           icon={Store}
           label={t("Buyers")}
-          value={String(dashboard.buyers)}
+          value={formatLocalizedNumber(dashboard.buyers)}
           hint={t("Registered buyers")}
         />
       </div>
@@ -368,35 +362,35 @@ export function AdminDashboard() {
         <StatCard
           icon={BadgeCheck}
           label={t("Krushi Adhikaris")}
-          value={String(dashboard.officers)}
+          value={formatLocalizedNumber(dashboard.officers)}
           hint={t("Field officers")}
           tone="harvest"
         />
         <StatCard
           icon={ShieldCheck}
           label={t("Admins")}
-          value={String(dashboard.admins)}
+          value={formatLocalizedNumber(dashboard.admins)}
           hint={t("Platform admins")}
         />
         <StatCard
           icon={ClipboardList}
           label={t("Farmer Queries")}
-          value={String(dashboard.queries.total)}
-          hint={t(`${dashboard.queries.pending} pending • ${dashboard.queries.answered} answered`)}
+          value={formatLocalizedNumber(dashboard.queries.total)}
+          hint={`${formatLocalizedNumber(dashboard.queries.pending)} ${t("pending")} • ${formatLocalizedNumber(dashboard.queries.answered)} ${t("answered")}`}
         />
         <StatCard
           icon={Package}
           label={t("Produce Listings")}
-          value={String(dashboard.listings.total)}
-          hint={t(`${dashboard.listings.active} active`)}
+          value={formatLocalizedNumber(dashboard.listings.total)}
+          hint={`${formatLocalizedNumber(dashboard.listings.active)} ${t("active")}`}
         />
       </div>
       <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           icon={Receipt}
           label={t("Orders")}
-          value={String(dashboard.orders.total)}
-          hint={t(`${dashboard.orders.pending} pending • ${dashboard.orders.completed} delivered`)}
+          value={formatLocalizedNumber(dashboard.orders.total)}
+          hint={`${formatLocalizedNumber(dashboard.orders.pending)} ${t("pending")} • ${formatLocalizedNumber(dashboard.orders.completed)} ${t("delivered")}`}
           tone="forest"
         />
       </div>
@@ -530,7 +524,7 @@ export function AdminUsersPage({ filter }: { filter?: string }) {
           desc={t("Try a different keyword or role filter.")}
         />
       ) : (
-        <SectionCard title={`${list.length} Users`}>
+        <SectionCard title={formatT("{count} Users", { count: list.length })}>
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
@@ -559,7 +553,7 @@ export function AdminUsersPage({ filter }: { filter?: string }) {
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() => toast.info(`Viewing ${u.name} (demo)`)}
+                        onClick={() => toast.info(formatT("Viewing {name} (demo)", { name: u.name }))}
                       >
                         {t("View")}
                       </Button>
@@ -567,7 +561,7 @@ export function AdminUsersPage({ filter }: { filter?: string }) {
                         size="sm"
                         variant="outline"
                         className="text-destructive"
-                        onClick={() => toast.success(`${u.name} suspended (demo)`)}
+                        onClick={() => toast.success(formatT("{name} suspended (demo)", { name: u.name }))}
                       >
                         {t("Suspend")}
                       </Button>
@@ -612,9 +606,9 @@ export function ApprovalsPage() {
       />
       <Tabs defaultValue="officers">
         <TabsList>
-          <TabsTrigger value="officers">Krushi Adhikaris ({officers.length})</TabsTrigger>
-          <TabsTrigger value="sellers">Sellers ({sellers.length})</TabsTrigger>
-          <TabsTrigger value="buyers">Buyers ({buyers.length})</TabsTrigger>
+          <TabsTrigger value="officers">{t("Krushi Adhikaris (")}{officers.length})</TabsTrigger>
+          <TabsTrigger value="sellers">{t("Sellers (")}{sellers.length})</TabsTrigger>
+          <TabsTrigger value="buyers">{t("Buyers (")}{buyers.length})</TabsTrigger>
         </TabsList>
 
         <TabsContent value="officers" className="mt-4">
@@ -725,7 +719,7 @@ export function ApprovalsPage() {
                       className="flex-1"
                       onClick={() => {
                         approveSeller(seller.id, seller.business);
-                        toast.success(`${seller.business} is now a Verified Seller`);
+                        toast.success(formatT("{name} is now a Verified Seller", { name: seller.business }));
                       }}
                     >
                       {t("Approve")}
@@ -766,7 +760,7 @@ export function ApprovalsPage() {
                         {s.name} • {s.location}
                       </p>
                     </div>
-                    <Badge variant="secondary">Applied {s.applied}</Badge>
+                    <Badge variant="secondary">{t("Applied ")}{s.applied}</Badge>
                   </div>
                   <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
                     <div>
@@ -784,7 +778,7 @@ export function ApprovalsPage() {
                   </dl>
                   <button
                     className="mt-3 w-fit text-sm text-primary underline"
-                    onClick={() => toast.info(`Opening ${s.docs} (demo)`)}
+                    onClick={() => toast.info(formatT("Opening {document} (demo)", { document: s.docs }))}
                   >
                     📄 {s.docs}
                   </button>
@@ -794,7 +788,7 @@ export function ApprovalsPage() {
                       className="flex-1 gap-1.5"
                       onClick={() => {
                         approveBuyer(s.id, s.shop);
-                        toast.success(`${s.shop} is now a Verified Buyer`);
+                        toast.success(formatT("{name} is now a Verified Buyer", { name: s.shop }));
                       }}
                     >
                       <CheckCircle2 className="size-4" /> {t("Approve")}
@@ -805,7 +799,7 @@ export function ApprovalsPage() {
                       className="flex-1 gap-1.5 text-destructive"
                       onClick={() => {
                         rejectBuyer(s.id);
-                        toast.error("Application rejected");
+                        toast.error(t("Application rejected"));
                       }}
                     >
                       <XCircle className="size-4" /> {t("Reject")}
@@ -830,7 +824,7 @@ export function AdminQueriesPage() {
         subtitle={t("Monitor consultation volume and expert response quality.")}
         breadcrumb={["Admin", "Queries"]}
       />
-      <SectionCard title={`${queries.length} Queries`}>
+      <SectionCard title={formatT("{count} Queries", { count: queries.length })}>
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
@@ -850,7 +844,7 @@ export function AdminQueriesPage() {
                   <TableCell>{q.farmer}</TableCell>
                   <TableCell>{q.crop}</TableCell>
                   <TableCell className="text-muted-foreground">{q.district}</TableCell>
-                  <TableCell>{q.officer ?? "Unassigned"}</TableCell>
+                  <TableCell>{q.officer ?? t("Unassigned")}</TableCell>
                   <TableCell>
                     <StatusBadge status={q.status} />
                   </TableCell>
@@ -1040,7 +1034,7 @@ export function AdminProductsPage() {
                   <dd className="font-medium">{t(detail.location)}</dd>
                 </div>
               </dl>
-              <p className="text-sm text-muted-foreground">{t(detail.description)}</p>
+              <p className="text-sm text-muted-foreground">{detail.description}</p>
             </>
           )}
         </DialogContent>
@@ -1116,7 +1110,7 @@ export function AdminSchemesPage() {
         breadcrumb={["Admin", "Schemes"]}
         action={<Button onClick={() => setOpen(true)}>{t("Add Scheme")}</Button>}
       />
-      <SectionCard title={`${SCHEMES.length} Published Schemes`}>
+      <SectionCard title={formatT("{count} Published Schemes", { count: SCHEMES.length })}>
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
@@ -1139,7 +1133,7 @@ export function AdminSchemesPage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => toast.info("Edit scheme (demo)")}
+                      onClick={() => toast.info(t("Edit scheme (demo)"))}
                     >
                       {t("Edit")}
                     </Button>
@@ -1196,11 +1190,11 @@ export function AdminSchemesPage() {
             <Button
               onClick={() => {
                 if (f.name.trim().length < 3) {
-                  toast.error("Enter a scheme name");
+                  toast.error(t("Enter a scheme name"));
                   return;
                 }
                 setOpen(false);
-                toast.success("Scheme published to farmers");
+                toast.success(t("Scheme published to farmers"));
                 setF({ name: "", desc: "", benefit: "", deadline: "" });
               }}
             >
@@ -1221,7 +1215,7 @@ export function AdminServicesPage() {
         subtitle={t("Directory of Krushi Seva Kendras, labs and offices.")}
         breadcrumb={["Admin", "Services"]}
         action={
-          <Button onClick={() => toast.success("Service added (demo)")}>{t("Add Service")}</Button>
+          <Button onClick={() => toast.success(t("Service added (demo)"))}>{t("Add Service")}</Button>
         }
       />
       <div className="grid gap-4 sm:grid-cols-3">
@@ -1257,7 +1251,7 @@ export function AdminServicesPage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => toast.info("Edit service (demo)")}
+                      onClick={() => toast.info(t("Edit service (demo)"))}
                     >
                       {t("Edit")}
                     </Button>
@@ -1280,7 +1274,7 @@ export function AdminContentPage() {
         subtitle={t("Knowledge library articles, advisories and videos.")}
         breadcrumb={["Admin", "Content"]}
         action={
-          <Button onClick={() => toast.success("New article draft created")}>
+          <Button onClick={() => toast.success(t("New article draft created"))}>
             {t("New Article")}
           </Button>
         }
@@ -1297,7 +1291,7 @@ export function AdminContentPage() {
                 size="sm"
                 variant="outline"
                 className="flex-1"
-                onClick={() => toast.info("Editing article (demo)")}
+                onClick={() => toast.info(t("Editing article (demo)"))}
               >
                 {t("Edit")}
               </Button>
@@ -1305,7 +1299,7 @@ export function AdminContentPage() {
                 size="sm"
                 variant="outline"
                 className="flex-1 text-destructive"
-                onClick={() => toast.success("Article unpublished")}
+                onClick={() => toast.success(t("Article unpublished"))}
               >
                 {t("Unpublish")}
               </Button>
@@ -1328,7 +1322,7 @@ export function AdminReportsPage() {
           <Button
             variant="outline"
             className="gap-2"
-            onClick={() => toast.success("Full report exported (demo)")}
+            onClick={() => toast.success(t("Full report exported (demo)"))}
           >
             <Download className="size-4" /> {t("Export PDF")}
           </Button>
@@ -1403,7 +1397,7 @@ export function AdminActivityPage() {
               <button
                 key={d}
                 className="flex items-center gap-3 rounded-xl border p-4 text-left text-sm hover:bg-muted/60"
-                onClick={() => toast.info("Opening document (demo)")}
+                onClick={() => toast.info(t("Opening document (demo)"))}
               >
                 <FileText className="size-4 text-primary" /> {d}
               </button>

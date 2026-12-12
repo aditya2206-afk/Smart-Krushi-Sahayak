@@ -93,10 +93,17 @@ export function PageHeader({
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
         {breadcrumb && (
-          <nav className="mb-1 text-xs text-muted-foreground">{breadcrumb.join(" › ")}</nav>
+          <nav className="mb-1 text-xs text-muted-foreground">
+            {breadcrumb.map((item, index) => (
+              <span key={`${item}-${index}`}>
+                {index > 0 ? " › " : ""}
+                {t(item)}
+              </span>
+            ))}
+          </nav>
         )}
-        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{title}</h1>
-        {subtitle && <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{subtitle}</p>}
+        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{t(title)}</h1>
+        {subtitle && <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{t(subtitle)}</p>}
       </div>
       {action}
     </div>
@@ -130,11 +137,11 @@ export function StatCard({
           <Icon className="size-5" />
         </span>
         <div className="min-w-0">
-          <p className="truncate text-xs font-medium text-muted-foreground">{label}</p>
+          <p className="truncate text-xs font-medium text-muted-foreground">{t(label)}</p>
           <p className="text-xl font-bold">{value}</p>
         </div>
       </div>
-      {hint && <p className="mt-3 text-xs text-muted-foreground">{hint}</p>}
+      {hint && <p className="mt-3 text-xs text-muted-foreground">{t(hint)}</p>}
     </Card>
   );
 }
@@ -218,7 +225,7 @@ export function LoaderState({ label }: { label?: string }) {
   return (
     <div className="flex items-center justify-center gap-2 rounded-2xl border bg-card px-6 py-14 text-sm text-muted-foreground">
       <Loader2 className="size-5 animate-spin text-primary" />
-      {label ?? t("Loading...")}
+      {label ? t(label) : t("Loading...")}
     </div>
   );
 }
@@ -237,8 +244,8 @@ export function ErrorState({
       <span className="grid size-14 place-items-center rounded-2xl bg-destructive/10 text-destructive">
         <TriangleAlert className="size-7" />
       </span>
-      <h3 className="mt-4 font-semibold">{title}</h3>
-      <p className="mt-1 max-w-sm text-sm text-muted-foreground">{desc}</p>
+      <h3 className="mt-4 font-semibold">{t(title)}</h3>
+      <p className="mt-1 max-w-sm text-sm text-muted-foreground">{t(desc)}</p>
       {onRetry && (
         <Button className="mt-4" variant="outline" onClick={onRetry}>
           {t("Try Again")}
@@ -297,8 +304,8 @@ export function EmptyState({
       <span className="grid size-14 place-items-center rounded-2xl bg-pale text-primary">
         <Icon className="size-7" />
       </span>
-      <h3 className="mt-4 font-semibold">{title}</h3>
-      <p className="mt-1 max-w-sm text-sm text-muted-foreground">{desc}</p>
+      <h3 className="mt-4 font-semibold">{t(title)}</h3>
+      <p className="mt-1 max-w-sm text-sm text-muted-foreground">{t(desc)}</p>
       {action && <div className="mt-4">{action}</div>}
     </div>
   );
@@ -321,8 +328,8 @@ export function SectionCard({
     <Card className={cn("gap-0 p-5", className)}>
       <div className="mb-4 flex items-start justify-between gap-3">
         <div>
-          <h2 className="font-semibold">{title}</h2>
-          {desc && <p className="mt-0.5 text-xs text-muted-foreground">{desc}</p>}
+          <h2 className="font-semibold">{t(title)}</h2>
+          {desc && <p className="mt-0.5 text-xs text-muted-foreground">{t(desc)}</p>}
         </div>
         {action}
       </div>
