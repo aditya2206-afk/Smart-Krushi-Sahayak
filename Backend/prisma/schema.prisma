@@ -109,6 +109,8 @@ model User {
   buyerOrders     Order[]          @relation("BuyerOrders")
   sellerOrderItems OrderItem[]     @relation("SellerOrderItems")
   mediaAssets     MediaAsset[]
+  governmentSchemeSaves GovernmentSchemeSave[] @relation("GovernmentSchemeSaves")
+  modifiedGovernmentSchemes GovernmentScheme[] @relation("GovernmentSchemeModifier")
 }
 
 model FarmerProfile {
@@ -373,5 +375,94 @@ model MandiImportRun {
 
   @@index([source, startedAt])
   @@index([status, startedAt])
+}
+
+enum GovernmentSchemeLevel {
+  CENTRAL
+  MAHARASHTRA
+  OTHER
+}
+
+enum GovernmentSchemeApplicationMethod {
+  ONLINE
+  OFFLINE
+  THROUGH_DEPARTMENT
+  THROUGH_PORTAL
+}
+
+enum GovernmentSchemeApplicationStatus {
+  OPEN
+  CLOSED
+  UPCOMING
+  NOT_CONFIRMED
+}
+
+enum GovernmentSchemeVerificationStatus {
+  VERIFIED
+  NEEDS_REVIEW
+  UNVERIFIED
+}
+
+model GovernmentScheme {
+  id                     Int                                    @id @default(autoincrement())
+  slug                   String                                 @unique
+  name                   String
+  officialName           String?
+  shortDescription       String                                 @db.Text
+  fullDescription        String                                 @db.Text
+  governmentLevel        GovernmentSchemeLevel
+  departmentName         String
+  categories             String[]                               @default([])
+  benefits               String[]                               @default([])
+  eligibility            String[]                               @default([])
+  requiredDocuments      String[]                               @default([])
+  applicationSteps       String[]                               @default([])
+  eligibleStates         String[]                               @default([])
+  eligibleDistricts      String[]                               @default([])
+  eligibleCrops          String[]                               @default([])
+  farmerCategories       String[]                               @default([])
+  landholdingRequirements String?                               @db.Text
+  applicationMethod      GovernmentSchemeApplicationMethod     @default(THROUGH_DEPARTMENT)
+  applicationUrl         String?
+  informationUrl         String
+  portalName             String?
+  applicationStatus      GovernmentSchemeApplicationStatus      @default(NOT_CONFIRMED)
+  applicationStartDate   DateTime?
+  applicationEndDate     DateTime?
+  lastVerifiedAt         DateTime
+  sourceName             String
+  sourceUrl              String
+  verificationStatus     GovernmentSchemeVerificationStatus     @default(NEEDS_REVIEW)
+  isPublished            Boolean                                @default(false)
+  nameTranslations       Json?
+  descriptionTranslations Json?
+  benefitsTranslations   Json?
+  eligibilityTranslations Json?
+  applicationStepsTranslations Json?
+  lastModifiedById       Int?
+  lastModifiedBy         User?                                  @relation("GovernmentSchemeModifier", fields: [lastModifiedById], references: [id], onDelete: SetNull)
+  saves                  GovernmentSchemeSave[]
+  createdAt              DateTime                               @default(now())
+  updatedAt              DateTime                               @updatedAt
+
+  @@index([governmentLevel])
+  @@index([applicationStatus])
+  @@index([verificationStatus])
+  @@index([isPublished])
+  @@index([lastVerifiedAt])
+  @@index([name])
+}
+
+model GovernmentSchemeSave {
+  id        Int             @id @default(autoincrement())
+  schemeId  Int
+  scheme    GovernmentScheme @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+  userId    Int
+  user      User            @relation("GovernmentSchemeSaves", fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime        @default(now())
+
+  @@unique([schemeId, userId])
+  @@index([userId])
+  @@index([schemeId])
 }
 
