@@ -53,12 +53,13 @@ function setCache(key: string, data: unknown): void {
 async function fetchWithTimeout(
   url: string,
   timeoutMs = REQUEST_TIMEOUT_MS,
+  init: RequestInit = {},
 ): Promise<Response> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const res = await fetch(url, { signal: controller.signal });
+    const res = await fetch(url, { ...init, signal: controller.signal });
     return res;
   } finally {
     clearTimeout(timeoutId);
@@ -117,9 +118,26 @@ export interface WeatherForecastResult {
 export interface GeocodingResult {
   name: string;
   admin1?: string | null;
+  admin2?: string | null;
   country: string;
   latitude: number;
   longitude: number;
+}
+
+function normalizeLocationName(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+}
+
+function isMaharashtraResult(location: GeocodingResult): boolean {
+  const country = normalizeLocationName(location.country);
+  return (
+    normalizeLocationName(location.admin1 ?? "") === "maharashtra" &&
+    (country === "india" || country === "ind" || country === "republic of india")
+  );
 }
 
 /**
@@ -267,8 +285,10 @@ export async function searchLocations(
   const trimmed = query.trim();
   if (!trimmed) return [];
 
+  const queryParts = trimmed.split(",").map((part) => part.trim()).filter(Boolean);
+  const name = queryParts[0] ?? trimmed;
   const params = new URLSearchParams({
-    name: trimmed,
+    name,
     count: "10",
     language: "en",
     format: "json",
@@ -324,14 +344,116 @@ export async function searchLocations(
     }>;
   };
 
-  const results = raw.results ?? [];
-  return results.map((r) => ({
+  const results = (raw.results ?? []).filter((location) =>
+    isMaharashtraResult({
+      name: location.name,
+      admin1: location.admin1 ?? null,
+      admin2: location.admin2 ?? null,
+      country: location.country,
+      latitude: location.latitude,
+      longitude: location.longitude,
+    }),
+  );
+  const locations = results.map((r) => ({
     name: r.name,
     admin1: r.admin1 ?? null,
+    admin2: r.admin2 ?? null,
     country: r.country,
     latitude: r.latitude,
     longitude: r.longitude,
   }));
+  const context = queryParts.slice(1);
+  if (context.length === 0) return locations;
+
+  const normalize = (value: string) =>
+    value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  return locations.filter((location) => {
+    const fields = [location.name, location.admin1, location.admin2, location.country]
+      .filter((value): value is string => Boolean(value))
+      .map(normalize);
+    return context.every((part) => fields.some((field) => field.includes(normalize(part))));
+  });
+}
+
+/**
+ * Resolve a GPS coordinate to a human-readable locality using OpenStreetMap.
+ */
+export async function reverseGeocodeLocation(
+  latitude: number,
+  longitude: number,
+): Promise<GeocodingResult | null> {
+  const params = new URLSearchParams({
+    format: "jsonv2",
+    lat: String(latitude),
+    lon: String(longitude),
+    zoom: "12",
+    addressdetails: "1",
+  });
+  const response = await fetchWithTimeout(
+    `https://nominatim.openstreetmap.org/reverse?${params}`,
+    REQUEST_TIMEOUT_MS,
+    { headers: { "User-Agent": "SmartKrushiSahayak/1.0 (location lookup)" } },
+  );
+
+  if (!response.ok) {
+    const error = new Error(`Reverse geocoding failed (${response.status}).`) as Error & {
+      statusCode?: number;
+    };
+    error.statusCode = response.status >= 500 ? 502 : response.status;
+    throw error;
+  }
+
+  let raw: {
+    name?: unknown;
+    address?: {
+      village?: string;
+      town?: string;
+      city?: string;
+      municipality?: string;
+      hamlet?: string;
+      county?: string;
+      state_district?: string;
+      state?: string;
+      country?: string;
+    };
+  };
+  try {
+    raw = (await response.json()) as typeof raw;
+  } catch {
+    const error = new Error("Invalid response from the reverse geocoding service.") as Error & {
+      statusCode?: number;
+    };
+    error.statusCode = 502;
+    throw error;
+  }
+
+  const address = raw.address;
+  const name =
+    (typeof raw.name === "string" && raw.name) ||
+    address?.village ||
+    address?.town ||
+    address?.city ||
+    address?.municipality ||
+    address?.hamlet ||
+    address?.county;
+  if (!name || !address?.country) return null;
+
+  const result = {
+    name,
+    admin1: address.state ?? null,
+    admin2: address.state_district ?? address.county ?? null,
+    country: address.country,
+    latitude,
+    longitude,
+  };
+  if (!isMaharashtraResult(result)) {
+    const error = new Error(
+      "The detected location is outside Maharashtra, India.",
+    ) as Error & { statusCode?: number };
+    error.statusCode = 422;
+    throw error;
+  }
+  return result;
 }
 
 /** Clear the in-memory cache (mostly useful in tests). */

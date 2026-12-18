@@ -9,8 +9,9 @@ const DEFAULT_ENDPOINTS = [
 ];
 const DEFAULT_QUERY_TIMEOUT_SECONDS = 12;
 const DEFAULT_HTTP_TIMEOUT_MS = 15_000;
+const DEFAULT_TOTAL_TIMEOUT_MS = 25_000;
 const DEFAULT_MAX_RESULTS = 80;
-const DEFAULT_MAX_CONCURRENCY = 3;
+const DEFAULT_MAX_CONCURRENCY = 2;
 const SUCCESS_CACHE_TTL_MS = 10 * 60 * 1000;
 const EMPTY_CACHE_TTL_MS = 2 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 300;
@@ -186,6 +187,8 @@ export interface NearbyServicesData {
   data: NearbyService[];
   fetchedAt: string;
   dataTimestamp: string | null;
+  cached: boolean;
+  cacheAgeSeconds: number;
 }
 
 interface OverpassElement {
@@ -327,6 +330,15 @@ function httpTimeoutMs(): number {
       30_000,
     ),
     queryTimeoutSeconds() * 1000 + 2_000,
+  );
+}
+
+function totalTimeoutMs(): number {
+  return integerConfig(
+    "OVERPASS_TOTAL_TIMEOUT_MS",
+    DEFAULT_TOTAL_TIMEOUT_MS,
+    10_000,
+    60_000,
   );
 }
 
@@ -550,7 +562,14 @@ function getCached(key: string): NearbyServicesData | null {
     cache.delete(key);
     return null;
   }
-  return entry.data;
+  return {
+    ...entry.data,
+    cached: true,
+    cacheAgeSeconds: Math.max(
+      0,
+      Math.floor((Date.now() - Date.parse(entry.data.fetchedAt)) / 1000),
+    ),
+  };
 }
 
 function putCache(key: string, data: NearbyServicesData): void {
@@ -559,7 +578,10 @@ function putCache(key: string, data: NearbyServicesData): void {
     if (oldestKey) cache.delete(oldestKey);
   }
   const ttl = data.data.length ? SUCCESS_CACHE_TTL_MS : EMPTY_CACHE_TTL_MS;
-  cache.set(key, { data, expiresAt: Date.now() + ttl });
+  cache.set(key, {
+    data: { ...data, cached: false, cacheAgeSeconds: 0 },
+    expiresAt: Date.now() + ttl,
+  });
 }
 
 function parseRetryAfter(value: string | null): number | undefined {
@@ -627,7 +649,7 @@ async function requestEndpoint(
             ? 502
             : 503;
       const fallbackEligible =
-        isRateLimited || isUnavailable || response.status >= 500;
+        !isRateLimited && (isUnavailable || response.status >= 500);
       const reason = `HTTP ${response.status}`;
       logProviderResult(
         endpoint,
@@ -645,7 +667,7 @@ async function requestEndpoint(
         reason,
         {
           ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
-          fallbackEligible: fallbackEligible && !isTimeout,
+          fallbackEligible,
         },
       );
     }
@@ -699,7 +721,7 @@ async function requestEndpoint(
             : UNAVAILABLE_MESSAGE,
         status,
         reason,
-        { fallbackEligible: !isTimeout },
+        { fallbackEligible: !isRateLimited },
       );
     }
 
@@ -722,6 +744,8 @@ async function requestEndpoint(
       data: normalizeElements(parsed.elements, input),
       fetchedAt: new Date().toISOString(),
       dataTimestamp: typeof dataTimestamp === "string" ? dataTimestamp : null,
+      cached: false,
+      cacheAgeSeconds: 0,
     };
   } catch (error) {
     if (error instanceof Error && "statusCode" in error) throw error;
@@ -736,7 +760,7 @@ async function requestEndpoint(
       timedOut ? TIMEOUT_MESSAGE : UNAVAILABLE_MESSAGE,
       status,
       reason,
-      { fallbackEligible: !timedOut },
+      { fallbackEligible: true },
     );
   } finally {
     clearTimeout(timeout);
@@ -846,6 +870,7 @@ export async function getNearbyServices(
       retryAfterSeconds: Math.ceil((timeoutCooldownUntil - Date.now()) / 1000),
     });
   }
+
   if (timeoutCooldownUntil) timedOutQueries.delete(key);
 
   const pending = inFlight.get(key);
@@ -854,7 +879,26 @@ export async function getNearbyServices(
   const request = (async () => {
     await acquireConcurrencySlot();
     try {
-      const data = await queryOverpass(input);
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      const deadline = new Promise<never>((_, reject) => {
+        timeout = setTimeout(
+          () =>
+            reject(
+              makeError(
+                TIMEOUT_MESSAGE,
+                504,
+                "nearby services operation deadline exceeded",
+                { fallbackEligible: false },
+              ),
+            ),
+          totalTimeoutMs(),
+        );
+      });
+      const data = await Promise.race([queryOverpass(input), deadline]).finally(
+        () => {
+          if (timeout) clearTimeout(timeout);
+        },
+      );
       putCache(key, data);
       return data;
     } catch (error) {
@@ -877,4 +921,11 @@ export async function getNearbyServices(
 
   inFlight.set(key, request);
   return request;
+}
+
+export function clearNearbyServicesCacheForTests(): void {
+  cache.clear();
+  inFlight.clear();
+  timedOutQueries.clear();
+  endpointHealth.clear();
 }

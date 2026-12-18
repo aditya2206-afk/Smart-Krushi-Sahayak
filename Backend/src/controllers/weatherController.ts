@@ -2,14 +2,17 @@ import type { Request, Response } from "express";
 import { z } from "zod";
 import {
   getWeatherForecast,
+  reverseGeocodeLocation,
   searchLocations,
 } from "../services/weatherService.js";
 import { getNearbyServices } from "../services/nearbyServicesService.js";
 import {
   weatherForecastQuerySchema,
   locationSearchQuerySchema,
+  locationReverseQuerySchema,
 } from "../validators/weatherValidator.js";
 import { nearbyServicesQuerySchema } from "../validators/nearbyServicesValidator.js";
+import { isWithinMaharashtraBoundary } from "../services/maharashtraLocation.js";
 
 /**
  * Weather controller.
@@ -62,6 +65,7 @@ export async function searchLocation(req: Request, res: Response): Promise<void>
     return;
   }
 
+
   const { q } = parsed.data;
 
   try {
@@ -83,6 +87,37 @@ export async function searchLocation(req: Request, res: Response): Promise<void>
 }
 
 /**
+ * GET /api/locations/reverse?lat=&lon=
+ */
+export async function reverseSearchLocation(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const parsed = locationReverseQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    sendError(
+      res,
+      400,
+      parsed.error.issues[0]?.message ?? "Invalid location coordinates.",
+    );
+    return;
+  }
+
+  try {
+    const result = await reverseGeocodeLocation(parsed.data.lat, parsed.data.lon);
+    res.json({ success: true, data: result });
+  } catch (error: unknown) {
+    console.error("Reverse geocoding error:", error);
+    if (error instanceof Error) {
+      const status = (error as { statusCode?: number }).statusCode ?? 502;
+      sendError(res, status, error.message || "Failed to resolve the location.");
+      return;
+    }
+    sendError(res, 502, "Failed to resolve the location.");
+  }
+}
+
+/**
  * GET /api/locations/nearby-services?lat=&lon=&radiusKm=&category=
  */
 export async function nearbyServices(
@@ -98,6 +133,16 @@ export async function nearbyServices(
     );
     return;
   }
+  if (
+    !isWithinMaharashtraBoundary(parsed.data.lat, parsed.data.lon)
+  ) {
+    sendError(
+      res,
+      422,
+      "Nearby services are only available for locations in Maharashtra, India.",
+    );
+    return;
+  }
 
   try {
     const result = await getNearbyServices(parsed.data);
@@ -108,6 +153,8 @@ export async function nearbyServices(
       attribution: "© OpenStreetMap contributors",
       fetchedAt: result.fetchedAt,
       dataTimestamp: result.dataTimestamp,
+      cached: result.cached,
+      cacheAgeSeconds: result.cacheAgeSeconds,
     });
   } catch (error: unknown) {
     const serviceError =

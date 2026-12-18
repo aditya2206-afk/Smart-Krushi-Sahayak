@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { ArrowLeft, CheckCircle2, ShoppingBag, Store, UserCog, Wheat } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -9,7 +9,15 @@ import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { LanguageSelector, Logo } from "@/components/skl/common";
 import { OfficerRegisterForm } from "@/components/skl/OfficerRegisterShell";
-import { friendlyAuthError, registerRequest, type BackendRole } from "@/lib/skl/auth";
+import {
+  dashboardPathForRole,
+  friendlyAuthError,
+  googleLoginRequest,
+  registerRequest,
+  type BackendRole,
+} from "@/lib/skl/auth";
+import { GoogleSignInButton } from "@/components/GoogleSignInButton";
+import { useStore } from "@/lib/skl/store";
 import { formatT, t } from "@/lib/skl/i18n";
 
 export const Route = createFileRoute("/register")({
@@ -164,6 +172,37 @@ function AuthRegisterForm({
   const [confirm, setConfirm] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const { setSession } = useStore();
+  const googleRequestInFlight = useRef(false);
+
+  const authenticateWithGoogle = useCallback(async (credential: string) => {
+    if (googleRequestInFlight.current) return;
+    googleRequestInFlight.current = true;
+    setGoogleLoading(true);
+    setError(null);
+    try {
+      if (role !== "FARMER" && role !== "SELLER" && role !== "BUYER") {
+        throw new Error("Only Farmer, Seller, and Buyer accounts can self-register with Google.");
+      }
+      const result = await googleLoginRequest(credential, role);
+      setSession(result.token, result.user);
+      if (result.requiresVerification) {
+        navigate({ to: "/app/$", params: { _splat: "officer/verification-status" } });
+        return;
+      }
+      toast.success(t("Login successful"));
+      navigate({
+        to: "/app/$",
+        params: { _splat: dashboardPathForRole(result.user.role) },
+      });
+    } catch (err) {
+      setError(friendlyAuthError(err, "Google registration failed. Please try again."));
+    } finally {
+      googleRequestInFlight.current = false;
+      setGoogleLoading(false);
+    }
+  }, [navigate, role, setSession]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -245,6 +284,24 @@ function AuthRegisterForm({
           </Button>
         </div>
       </form>
+      <div className="mt-6 flex items-center gap-3">
+        <div className="h-px flex-1 bg-border" />
+        <span className="text-xs font-medium text-muted-foreground">OR</span>
+        <div className="h-px flex-1 bg-border" />
+      </div>
+      {googleLoading ? (
+        <Button type="button" className="mt-4 h-11 w-full" disabled>
+          Authenticating with Google...
+        </Button>
+      ) : (
+        <div className="mt-4">
+          <GoogleSignInButton
+            disabled={loading || googleLoading}
+            onCredential={(credential) => void authenticateWithGoogle(credential)}
+            onError={(message) => setError(message)}
+          />
+        </div>
+      )}
     </Card>
   );
 }

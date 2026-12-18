@@ -1,14 +1,38 @@
 import { Router } from "express";
-import { login, me, register } from "../controllers/authController.js";
+import { googleLogin, login, me, register } from "../controllers/authController.js";
 import { registerOfficer } from "../controllers/officerRegistrationController.js";
 import { authenticate } from "../middleware/authMiddleware.js";
 import { officerRegistrationUpload } from "../utils/officerUpload.js";
 import { OFFICER_REGISTRATION_FILE_FIELDS } from "../validators/officerVerificationValidator.js";
+import type { NextFunction, Request, Response } from "express";
 
 const router = Router();
 
+const googleAttempts = new Map<string, { count: number; resetAt: number }>();
+
+function googleRateLimit(req: Request, res: Response, next: NextFunction): void {
+  const now = Date.now();
+  const key = req.ip || req.socket.remoteAddress || "unknown";
+  const current = googleAttempts.get(key);
+  if (!current || current.resetAt <= now) {
+    googleAttempts.set(key, { count: 1, resetAt: now + 60_000 });
+    next();
+    return;
+  }
+  if (current.count >= 20) {
+    res.status(429).json({
+      success: false,
+      message: "Too many Google authentication attempts. Please try again later.",
+    });
+    return;
+  }
+  current.count += 1;
+  next();
+}
+
 router.post("/register", register);
 router.post("/login", login);
+router.post("/google", googleRateLimit, googleLogin);
 router.get("/me", authenticate, me);
 
 function registerOfficerUploadFields() {

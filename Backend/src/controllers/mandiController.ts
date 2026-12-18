@@ -5,6 +5,7 @@ import {
   getMandiFilters,
   importMandiSource,
   MandiSource,
+  safeMandiErrorMessage,
 } from "../services/mandiService.js";
 
 function sendError(res: Response, status: number, message: string): void {
@@ -141,11 +142,12 @@ export async function triggerMandiImport(req: Request, res: Response): Promise<v
     );
     res.status(202).json({ success: true, data: result });
   } catch (error) {
-    console.error("Mandi import trigger error:", error);
+    const message = safeMandiErrorMessage(error);
+    console.error("[Mandi] Admin-triggered sync request failed", { reason: message });
     sendError(
       res,
       503,
-      error instanceof Error ? error.message : "Mandi import could not be completed.",
+      message,
     );
   }
 }

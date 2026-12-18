@@ -46,6 +46,8 @@ interface NearbyServicesEnvelope {
   attribution?: string;
   fetchedAt?: string;
   dataTimestamp?: string | null;
+  cached?: boolean;
+  cacheAgeSeconds?: number;
   message?: string;
 }
 
@@ -66,6 +68,8 @@ export interface NearbyServicesResult {
   attribution: string;
   fetchedAt: string;
   dataTimestamp: string | null;
+  cached: boolean;
+  cacheAgeSeconds: number;
 }
 
 const SERVICE_CATEGORY_VALUES: readonly string[] = SERVICE_CATEGORIES.filter(
@@ -175,5 +179,10 @@ export async function getNearbyServices(input: {
       typeof body.attribution === "string" ? body.attribution : "© OpenStreetMap contributors",
     fetchedAt: typeof body.fetchedAt === "string" ? body.fetchedAt : new Date().toISOString(),
     dataTimestamp: typeof body.dataTimestamp === "string" ? body.dataTimestamp : null,
+    cached: body.cached === true,
+    cacheAgeSeconds:
+      typeof body.cacheAgeSeconds === "number" && Number.isFinite(body.cacheAgeSeconds)
+        ? Math.max(0, body.cacheAgeSeconds)
+        : 0,
   };
 }

@@ -1,6 +1,21 @@
-export const API_BASE_URL =
-  (import.meta.env["VITE_API_URL"] as string | undefined)?.replace(/\/$/, "") ||
-  "http://localhost:5000";
+const configuredApiUrl = (import.meta.env?.["VITE_API_URL"] as string | undefined)?.trim();
+export const API_BASE_URL = (configuredApiUrl || "http://localhost:5000")
+  .replace(/\/+$/, "")
+  .replace(/\/api$/i, "");
+const AUTH_REQUEST_TIMEOUT_MS = 10_000;
+
+export class AuthRequestError extends Error {
+  readonly statusCode: number | null;
+
+  constructor(
+    message: string,
+    statusCode: number | null,
+  ) {
+    super(message);
+    this.name = "AuthRequestError";
+    this.statusCode = statusCode;
+  }
+}
 
 export const TOKEN_KEY = "authToken";
 export const USER_KEY = "authUser";
@@ -149,7 +164,7 @@ async function parseError(res: Response, fallback: string): Promise<string> {
 }
 
 export async function loginRequest(email: string, password: string): Promise<LoginSuccess> {
-  const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
+  const res = await fetchAuthRequest(`${API_BASE_URL}/api/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email: email.trim(), password }),
@@ -167,6 +182,57 @@ export async function loginRequest(email: string, password: string): Promise<Log
   };
   if (!body?.success || typeof body.token !== "string" || !body.user) {
     throw new Error("Login failed. Please try again.");
+  }
+  return {
+    success: true,
+    message: body.message,
+    token: body.token,
+    user: toSafeUser(body.user),
+    ...(body.requiresVerification ? { requiresVerification: true as const } : {}),
+    ...(body.verificationStatus ? { verificationStatus: body.verificationStatus } : {}),
+  };
+}
+
+export async function googleLoginRequest(
+  credential: string,
+  role?: "FARMER" | "SELLER" | "BUYER",
+): Promise<LoginSuccess> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}/api/auth/google`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ credential, ...(role ? { role } : {}) }),
+    });
+  } catch {
+    throw new Error(
+      `Cannot reach the Smart Krushi Sahayak backend at ${API_BASE_URL}. Check that it is running and VITE_API_URL uses its port.`,
+    );
+  }
+  if (!res.ok) {
+    if (res.status === 404) {
+      throw new Error(
+        `Google authentication endpoint not found at ${API_BASE_URL}/api/auth/google. Confirm this URL points to the Smart Krushi Sahayak backend.`,
+      );
+    }
+    const message = await parseError(res, "");
+    if (res.status >= 500) {
+      throw new Error(
+        message || "The Google authentication service is temporarily unavailable. Please try again.",
+      );
+    }
+    throw new Error(message || `Google authentication failed (HTTP ${res.status}). Please try again.`);
+  }
+  const body = (await res.json()) as {
+    success: boolean;
+    token: string;
+    user: unknown;
+    message?: string;
+    requiresVerification?: boolean;
+    verificationStatus?: OfficerVerificationStatus;
+  };
+  if (!body?.success || typeof body.token !== "string" || !body.user) {
+    throw new Error("Google login failed. Please try again.");
   }
   return {
     success: true,
@@ -282,18 +348,43 @@ export async function registerOfficerRequest(input: OfficerRegistrationPayload):
   };
 }
 
-export async function fetchCurrentUser(token: string): Promise<SafeAuthUser> {
-  const res = await fetch(`${API_BASE_URL}/api/auth/me`, {
+export async function fetchCurrentUser(
+  token: string,
+  timeoutMs = AUTH_REQUEST_TIMEOUT_MS,
+): Promise<SafeAuthUser> {
+  const res = await fetchAuthRequest(`${API_BASE_URL}/api/auth/me`, {
     headers: { Authorization: `Bearer ${token}` },
-  });
+  }, timeoutMs);
   if (!res.ok) {
-    throw new Error(await parseError(res, "Invalid or expired token"));
+    throw new AuthRequestError(
+      await parseError(res, "Invalid or expired token"),
+      res.status,
+    );
   }
   const body = (await res.json()) as { success: boolean; user: unknown };
   if (!body?.success || !body.user) {
     throw new Error("Invalid or expired token");
   }
   return toSafeUser(body.user);
+}
+
+async function fetchAuthRequest(
+  input: string,
+  init: RequestInit,
+  timeoutMs = AUTH_REQUEST_TIMEOUT_MS,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new AuthRequestError("Authentication request timed out.", null);
+    }
+    throw new AuthRequestError("Unable to reach the authentication service.", null);
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
@@ -327,7 +418,7 @@ export function friendlyAuthError(err: unknown, fallback: string): string {
   if (/role must be one of/i.test(msg)) return "Choose Farmer, Seller or Buyer. Officers must use Krushi Adhikari registration.";
   if (/invalid or expired token/i.test(msg)) return "Session expired. Please login again.";
   if (/failed to fetch|networkerror|load failed/i.test(msg)) {
-    return "Cannot reach the server at http://localhost:5000. Is the backend running?";
+    return `Cannot reach the server at ${API_BASE_URL}. Is the backend running?`;
   }
   return msg || fallback;
 }

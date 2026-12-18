@@ -51,3 +51,10 @@ export const locationSearchQuerySchema = z.object({
 });
 
 export type LocationSearchQuery = z.infer<typeof locationSearchQuerySchema>;
+
+export const locationReverseQuerySchema = z.object({
+  lat: weatherForecastQuerySchema.shape.lat,
+  lon: weatherForecastQuerySchema.shape.lon,
+});
+
+export type LocationReverseQuery = z.infer<typeof locationReverseQuerySchema>;
