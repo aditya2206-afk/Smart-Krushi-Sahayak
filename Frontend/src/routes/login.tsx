@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { CloudSun, Eye, EyeOff, ShieldCheck, Sprout } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -12,8 +12,10 @@ import { useStore } from "@/lib/skl/store";
 import {
   dashboardPathForRole,
   friendlyAuthError,
+  googleLoginRequest,
   loginRequest,
 } from "@/lib/skl/auth";
+import { GoogleSignInButton } from "@/components/GoogleSignInButton";
 import loginImg from "@/assets/login-farmer.jpg";
 import { t } from "@/lib/skl/i18n";
 
@@ -43,6 +45,51 @@ function LoginPage() {
   const [pw, setPw] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleCredential, setGoogleCredential] = useState<string | null>(null);
+  const [googleRolePrompt, setGoogleRolePrompt] = useState(false);
+  const googleRequestInFlight = useRef(false);
+
+  const completeLogin = useCallback((result: Awaited<ReturnType<typeof googleLoginRequest>>) => {
+    setSession(result.token, result.user);
+    const needsVerification =
+      result.user.role === "OFFICER" &&
+      (result.requiresVerification ||
+        (result.user.verificationStatus && result.user.verificationStatus !== "VERIFIED"));
+    if (needsVerification) {
+      toast.info(t(result.message ?? "Your Krushi Adhikari account is awaiting admin verification."));
+      navigate({ to: "/app/$", params: { _splat: "officer/verification-status" } });
+      return;
+    }
+    toast.success(t("Login successful"));
+    navigate({
+      to: "/app/$",
+      params: { _splat: dashboardPathForRole(result.user.role) },
+    });
+  }, [navigate, setSession]);
+
+  const authenticateWithGoogle = useCallback(async (
+    credential: string,
+    role?: "FARMER" | "SELLER" | "BUYER",
+  ) => {
+    if (googleRequestInFlight.current) return;
+    googleRequestInFlight.current = true;
+    setGoogleLoading(true);
+    setError(null);
+    setGoogleCredential(credential);
+    try {
+      const result = await googleLoginRequest(credential, role);
+      setGoogleRolePrompt(false);
+      completeLogin(result);
+    } catch (err) {
+      const message = friendlyAuthError(err, "Google login failed. Please try again.");
+      if (/choose (farmer|seller|buyer)/i.test(message)) setGoogleRolePrompt(true);
+      setError(message);
+    } finally {
+      googleRequestInFlight.current = false;
+      setGoogleLoading(false);
+    }
+  }, [completeLogin]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -198,6 +245,45 @@ function LoginPage() {
                 {loading ? t("Logging in...") : t("Login")}
               </Button>
             </form>
+
+            <div className="mt-6 flex items-center gap-3">
+              <div className="h-px flex-1 bg-border" />
+              <span className="text-xs font-medium text-muted-foreground">OR</span>
+              <div className="h-px flex-1 bg-border" />
+            </div>
+            {googleLoading ? (
+              <Button type="button" className="mt-4 h-11 w-full" disabled>
+                Authenticating with Google...
+              </Button>
+            ) : (
+              <div className="mt-4">
+                <GoogleSignInButton
+                  disabled={loading || googleLoading}
+                  onCredential={(credential) => void authenticateWithGoogle(credential)}
+                  onError={(message) => setError(message)}
+                />
+              </div>
+            )}
+            {googleRolePrompt ? (
+              <div className="mt-4 rounded-lg border p-3">
+                <p className="text-sm font-medium">Choose a role to complete registration</p>
+                <div className="mt-2 grid grid-cols-3 gap-2">
+                  {(["FARMER", "SELLER", "BUYER"] as const).map((role) => (
+                    <Button
+                      key={role}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        if (googleCredential) void authenticateWithGoogle(googleCredential, role);
+                      }}
+                    >
+                      {role.charAt(0) + role.slice(1).toLowerCase()}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
 
             <p className="mt-6 text-center text-sm text-muted-foreground">{t("\r\n              Use the email and password you registered with. New accounts are\r\n              created on the Register page.\r\n            ")}</p>
 

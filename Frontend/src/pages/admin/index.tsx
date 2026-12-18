@@ -167,7 +167,8 @@ function MandiImportPanel() {
     try {
       const result = await uploadMandiFile(file);
       await refreshImportStatus();
-      toast.success(formatT("Import completed: {imported} new, {updated} updated, {rejected} rejected. Reporting date: {date}.", {
+      toast.success(formatT("Import completed: {fetched} fetched, {imported} new, {updated} updated, {rejected} rejected. Reporting date: {date}.", {
+        fetched: formatLocalizedNumber(result.recordsRead),
         imported: formatLocalizedNumber(result.imported),
         updated: formatLocalizedNumber(result.updated),
         rejected: formatLocalizedNumber(result.rejected),
@@ -187,7 +188,8 @@ function MandiImportPanel() {
     try {
       const result = await syncMandiSource();
       await refreshImportStatus();
-      toast.success(formatT("Source sync completed: {imported} new, {updated} updated, {rejected} rejected. Reporting date: {date}.", {
+      toast.success(formatT("Source sync completed: {fetched} fetched, {imported} new, {updated} updated, {rejected} rejected. Reporting date: {date}.", {
+        fetched: formatLocalizedNumber(result.recordsRead),
         imported: formatLocalizedNumber(result.imported),
         updated: formatLocalizedNumber(result.updated),
         rejected: formatLocalizedNumber(result.rejected),

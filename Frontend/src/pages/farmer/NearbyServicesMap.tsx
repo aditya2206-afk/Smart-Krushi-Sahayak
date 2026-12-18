@@ -111,12 +111,16 @@ export function NearbyServicesMap({
   onSelectService,
 }: NearbyServicesMapProps) {
   const position: [number, number] = [location.latitude, location.longitude];
+  const maharashtraBounds = L.latLngBounds([15.6, 72.6], [22.1, 80.9]);
 
   return (
     <MapContainer
       center={viewCenter}
       zoom={13}
       scrollWheelZoom
+      bounds={maharashtraBounds}
+      maxBounds={maharashtraBounds}
+      maxBoundsViscosity={0.8}
       className="h-[24rem] w-full sm:h-[30rem]"
     >
       <TileLayer

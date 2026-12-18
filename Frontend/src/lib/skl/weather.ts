@@ -162,6 +162,7 @@ export interface WeatherForecastResult {
 export interface GeocodingResult {
   name: string;
   admin1?: string | null;
+  admin2?: string | null;
   country: string;
   latitude: number;
   longitude: number;
@@ -189,6 +190,12 @@ interface BackendLocationEnvelope {
   success: boolean;
   data?: GeocodingResult[];
   count?: number;
+  message?: string;
+}
+
+interface BackendReverseLocationEnvelope {
+  success: boolean;
+  data?: GeocodingResult | null;
   message?: string;
 }
 
@@ -237,6 +244,24 @@ export async function searchWeatherLocations(
     throw new Error(msg);
   }
   return body?.data ?? [];
+}
+
+export async function reverseGeocodeLocation(
+  latitude: number,
+  longitude: number,
+): Promise<GeocodingResult | null> {
+  const params = new URLSearchParams({
+    lat: String(latitude),
+    lon: String(longitude),
+  });
+  const res = await authFetch(`${API_BASE_URL}/api/locations/reverse?${params}`, {
+    method: "GET",
+  });
+  const body = (await parseJson<BackendReverseLocationEnvelope>(res)) as BackendReverseLocationEnvelope;
+  if (!res.ok || body?.success !== true) {
+    throw new Error(body?.message || "Failed to resolve the current location.");
+  }
+  return body.data ?? null;
 }
 
 /**

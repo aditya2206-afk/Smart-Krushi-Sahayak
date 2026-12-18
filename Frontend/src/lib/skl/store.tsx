@@ -31,6 +31,7 @@ import {
   type Role,
 } from "./data";
 import {
+  AuthRequestError,
   clearSession,
   fetchCurrentUser,
   getStoredToken,
@@ -39,6 +40,7 @@ import {
   toFrontendRole,
   type SafeAuthUser,
 } from "./auth";
+import { clearManualLocation } from "./location";
 import { formatLocalizedNumber, setActiveLang, translate, type Lang } from "./i18n";
 
 const STORAGE_KEY = "sks-prototype-state-v5";
@@ -99,6 +101,7 @@ const initialState: PersistedState = {
 interface StoreValue extends PersistedState {
   hydrated: boolean;
   authChecked: boolean;
+  authStatus: "checking" | "authenticated" | "unauthenticated" | "error";
   t: (key: string) => string;
   setLang: (l: Lang) => void;
   setSession: (token: string, user: SafeAuthUser) => void;
@@ -169,6 +172,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<PersistedState>(initialState);
   const [hydrated, setHydrated] = useState(false);
   const [authChecked, setAuthChecked] = useState(false);
+  const [authStatus, setAuthStatus] = useState<StoreValue["authStatus"]>("checking");
 
   // Keep the global t() helper in sync before any child renders.
   setActiveLang(state.lang);
@@ -177,6 +181,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     (async () => {
       let next: PersistedState = initialState;
+      let nextAuthStatus: StoreValue["authStatus"] = "unauthenticated";
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) next = { ...initialState, ...(JSON.parse(raw) as PersistedState) };
@@ -195,13 +200,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const me = await fetchCurrentUser(token);
           persistSession(token, me);
           next = { ...next, role: toFrontendRole(me.role), authUser: me };
-        } catch {
-          clearSession();
+          nextAuthStatus = "authenticated";
+        } catch (error) {
           next = { ...next, role: null, authUser: null };
+          if (
+            error instanceof AuthRequestError &&
+            (error.statusCode === 401 || error.statusCode === 403)
+          ) {
+            clearSession();
+            nextAuthStatus = "unauthenticated";
+          } else {
+            nextAuthStatus = "error";
+          }
         }
       }
       if (!cancelled) {
         setState(next);
+        setAuthStatus(nextAuthStatus);
         setHydrated(true);
         setAuthChecked(true);
       }
@@ -241,28 +256,45 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ...state,
       hydrated,
       authChecked,
+      authStatus,
       t: (key: string) => translate(state.lang, key),
       user: displayUser,
       setLang: (lang) => patch((s) => ({ ...s, lang })),
       setSession: (token, authUser) => {
         persistSession(token, authUser);
         patch((s) => ({ ...s, role: toFrontendRole(authUser.role), authUser }));
+        setAuthStatus("authenticated");
+        setAuthChecked(true);
       },
       refreshSession: async () => {
+        setAuthStatus("checking");
         const token = getStoredToken();
         if (!token) {
           clearSession();
           patch((s) => ({ ...s, role: null, authUser: null }));
+          setAuthStatus("unauthenticated");
+          setAuthChecked(true);
           return null;
         }
         try {
           const me = await fetchCurrentUser(token);
           persistSession(token, me);
           patch((s) => ({ ...s, role: toFrontendRole(me.role), authUser: me }));
+          setAuthStatus("authenticated");
+          setAuthChecked(true);
           return me;
-        } catch {
-          clearSession();
+        } catch (error) {
           patch((s) => ({ ...s, role: null, authUser: null }));
+          if (
+            error instanceof AuthRequestError &&
+            (error.statusCode === 401 || error.statusCode === 403)
+          ) {
+            clearSession();
+            setAuthStatus("unauthenticated");
+          } else {
+            setAuthStatus("error");
+          }
+          setAuthChecked(true);
           return null;
         }
       },
@@ -270,7 +302,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       loginAs: () => {},
       logout: () => {
         clearSession();
+        clearManualLocation();
         patch((s) => ({ ...s, role: null, authUser: null }));
+        setAuthStatus("unauthenticated");
       },
       addQuery: (q) =>
         patch((s) => ({
@@ -759,7 +793,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           ),
         })),
     };
-  }, [state, patch, hydrated, authChecked]);
+  }, [state, patch, hydrated, authChecked, authStatus]);
 
   return (
     <StoreContext.Provider value={value}>

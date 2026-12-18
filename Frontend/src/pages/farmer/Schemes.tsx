@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType } from "react";
+import { useEffect, useRef, useState, type ComponentType } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   Bookmark,
@@ -40,7 +40,22 @@ import {
   type NearbyService,
   type ServiceCategory,
 } from "@/lib/skl/nearbyServices";
-import { searchWeatherLocations, type GeocodingResult } from "@/lib/skl/weather";
+import {
+  reverseGeocodeLocation,
+  searchWeatherLocations,
+  type GeocodingResult,
+} from "@/lib/skl/weather";
+import {
+  clearManualLocation,
+  isPoorLocationAccuracy,
+  isMaharashtraLocation,
+  isValidCoordinates,
+  loadManualLocation,
+  LocationDetectionError,
+  requestFreshPosition,
+  saveManualLocation,
+  type NearbyLocation,
+} from "@/lib/skl/location";
 
 const FILTERS = [
   "All",
@@ -484,12 +499,7 @@ export function SchemesPage() {
 const RADII = [5, 10, 25] as const;
 type RadiusKm = (typeof RADII)[number];
 
-interface SelectedLocation {
-  label: string;
-  latitude: number;
-  longitude: number;
-  isCurrentLocation: boolean;
-}
+type SelectedLocation = NearbyLocation;
 
 interface NearbyServicesMapProps {
   services: NearbyService[];
@@ -501,35 +511,40 @@ interface NearbyServicesMapProps {
 }
 
 export function ServicesPage() {
-  const [location, setLocation] = useState<SelectedLocation>({
-    label: "Solapur, Maharashtra, India",
-    latitude: 17.6599,
-    longitude: 75.9064,
-    isCurrentLocation: false,
-  });
+  const [location, setLocation] = useState<SelectedLocation | null>(null);
   const [radius, setRadius] = useState<RadiusKm>(5);
   const [category, setCategory] = useState<ServiceCategory>("all");
   const [services, setServices] = useState<NearbyService[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [servicesCached, setServicesCached] = useState(false);
+  const [cacheAgeSeconds, setCacheAgeSeconds] = useState(0);
+  const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadErrorStatus, setLoadErrorStatus] = useState<number | null>(null);
   const [retryAfterUntil, setRetryAfterUntil] = useState<number | null>(null);
   const [retrySeconds, setRetrySeconds] = useState(0);
   const [locationQuery, setLocationQuery] = useState("");
+  const [districtQuery, setDistrictQuery] = useState("");
+  const [talukaQuery, setTalukaQuery] = useState("");
+  const [villageQuery, setVillageQuery] = useState("");
   const [locationResults, setLocationResults] = useState<GeocodingResult[]>([]);
   const [searchingLocations, setSearchingLocations] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
+  const [coarseLocation, setCoarseLocation] = useState<NearbyLocation | null>(null);
   const [selectedServiceId, setSelectedServiceId] = useState<string | null>(null);
-  const [viewCenter, setViewCenter] = useState<[number, number]>([17.6599, 75.9064]);
+  const [viewCenter, setViewCenter] = useState<[number, number]>([0, 0]);
   const [MapComponent, setMapComponent] = useState<ComponentType<NearbyServicesMapProps> | null>(
     null,
   );
   const [mapLoadError, setMapLoadError] = useState(false);
   const [mapLoadAttempt, setMapLoadAttempt] = useState(0);
   const [searchRevision, setSearchRevision] = useState(0);
+  const locationRequestId = useRef(0);
+  const servicesRequestId = useRef(0);
   const selectedService = services.find((service) => service.id === selectedServiceId) ?? null;
+  const selectedLatitude = location?.latitude ?? null;
+  const selectedLongitude = location?.longitude ?? null;
 
   useEffect(() => {
     let active = true;
@@ -549,6 +564,24 @@ export function ServicesPage() {
   }, [mapLoadAttempt]);
 
   useEffect(() => {
+    const savedLocation = loadManualLocation();
+    if (savedLocation) {
+      setLocation(savedLocation);
+      setViewCenter([savedLocation.latitude, savedLocation.longitude]);
+      return;
+    }
+    setLocation({
+      label: "Solapur, Maharashtra, India",
+      latitude: 17.6599,
+      longitude: 75.9064,
+      isCurrentLocation: false,
+      source: "default",
+      accuracyMeters: null,
+    });
+    setViewCenter([17.6599, 75.9064]);
+  }, []);
+
+  useEffect(() => {
     const query = locationQuery.trim();
     if (query.length < 2) {
       setLocationResults([]);
@@ -563,7 +596,13 @@ export function ServicesPage() {
       setSearchError(null);
       void searchWeatherLocations(query)
         .then((results) => {
-          if (active) setLocationResults(results);
+          if (!active) return;
+          setLocationResults(results);
+          if (results.length === 0) {
+            setSearchError(
+              t("No Maharashtra location was found. Check the spelling or select District, Taluka or Village/City."),
+            );
+          }
         })
         .catch((error: unknown) => {
           if (active) {
@@ -582,57 +621,96 @@ export function ServicesPage() {
   }, [locationQuery]);
 
   useEffect(() => {
+    if (selectedLatitude === null || selectedLongitude === null) {
+      servicesRequestId.current += 1;
+      setLoading(false);
+      setLoadError(null);
+      setLoadErrorStatus(null);
+      setRetryAfterUntil(null);
+      setServices([]);
+      setServicesCached(false);
+      setCacheAgeSeconds(0);
+      return;
+    }
+
     const controller = new AbortController();
+    const requestId = ++servicesRequestId.current;
+    let deadlineReached = false;
+    let deadlineTimer: number | undefined;
     setLoading(true);
     setLoadError(null);
     setLoadErrorStatus(null);
     setRetryAfterUntil(null);
     setSelectedServiceId(null);
     setServices([]);
-    setViewCenter([location.latitude, location.longitude]);
+    setServicesCached(false);
+    setCacheAgeSeconds(0);
+    setViewCenter([selectedLatitude, selectedLongitude]);
 
     const requestDelay = window.setTimeout(() => {
+      deadlineTimer = window.setTimeout(() => {
+        deadlineReached = true;
+        controller.abort();
+        if (servicesRequestId.current !== requestId) return;
+        setLoadError(
+          t("Nearby services are temporarily unavailable. Please try again later."),
+        );
+        setLoadErrorStatus(504);
+        setServices([]);
+        setLoading(false);
+      }, 30_000);
       void getNearbyServices({
-        latitude: location.latitude,
-        longitude: location.longitude,
+        latitude: selectedLatitude,
+        longitude: selectedLongitude,
         radiusKm: radius,
         category,
         signal: controller.signal,
       })
-        .then((result) => setServices(result.services))
+        .then((result) => {
+          if (servicesRequestId.current !== requestId) return;
+          setServices(result.services);
+          setServicesCached(result.cached);
+          setCacheAgeSeconds(result.cacheAgeSeconds);
+        })
         .catch((error: unknown) => {
-          if (error instanceof Error && error.name === "AbortError") return;
-          const serviceError = error instanceof NearbyServicesError ? error : null;
-          const message =
-            serviceError?.statusCode === 429
-              ? "The map data provider is receiving too many requests. Please wait before searching again."
-              : serviceError?.statusCode === 504
-                ? "This search took too long. Try a smaller radius or a specific service category."
-                : serviceError?.statusCode === 502 || serviceError?.statusCode === 503
-                  ? "Nearby services are temporarily unavailable. Please try again later."
-                  : error instanceof Error
-                    ? error.message
-                    : "Nearby services are temporarily unavailable. Please try again later.";
-          setLoadError(message);
-          setLoadErrorStatus(serviceError?.statusCode ?? null);
+          if (deadlineReached) return;
           if (
-            (serviceError?.statusCode === 429 || serviceError?.statusCode === 503) &&
-            serviceError.retryAfterSeconds !== null
-          ) {
+            (error instanceof Error && error.name === "AbortError") ||
+            servicesRequestId.current !== requestId
+          ) return;
+          const serviceError = error instanceof NearbyServicesError ? error : null;
+          const translatedMessage =
+            serviceError?.statusCode === 429
+              ? t("The map data provider is receiving too many requests. Please wait before searching again.")
+              : serviceError?.statusCode === 422
+                ? t("Nearby services are only available for locations in Maharashtra, India.")
+              : serviceError?.statusCode === 504
+                ? t("This search took too long. Try a smaller radius or a specific service category.")
+                : t("Nearby services are temporarily unavailable. Please try again later.");
+          setLoadError(translatedMessage);
+          setLoadErrorStatus(serviceError?.statusCode ?? null);
+          if (serviceError?.retryAfterSeconds !== null && serviceError?.retryAfterSeconds !== undefined) {
             setRetryAfterUntil(Date.now() + serviceError.retryAfterSeconds * 1000);
           }
           setServices([]);
         })
         .finally(() => {
-          if (!controller.signal.aborted) setLoading(false);
+          if (deadlineTimer !== undefined) window.clearTimeout(deadlineTimer);
+          if (!deadlineReached && servicesRequestId.current === requestId) {
+            setLoading(false);
+          }
         });
     }, 250);
 
     return () => {
       window.clearTimeout(requestDelay);
+      if (deadlineTimer !== undefined) window.clearTimeout(deadlineTimer);
       controller.abort();
+      if (servicesRequestId.current === requestId) {
+        servicesRequestId.current += 1;
+      }
     };
-  }, [location.latitude, location.longitude, radius, category, searchRevision]);
+  }, [selectedLatitude, selectedLongitude, radius, category, searchRevision]);
 
   useEffect(() => {
     if (retryAfterUntil === null) {
@@ -648,7 +726,17 @@ export function ServicesPage() {
   }, [retryAfterUntil]);
 
   const chooseLocation = (result: GeocodingResult) => {
-    const label = [result.name, result.admin1, result.country]
+    if (!isValidCoordinates(result.latitude, result.longitude)) {
+      setSearchError(t("The location service returned invalid coordinates. Please choose another result."));
+      return;
+    }
+    if (!isMaharashtraLocation(result.admin1, result.country)) {
+      setSearchError(
+        t("Only locations in Maharashtra, India are supported. Please select a Maharashtra location."),
+      );
+      return;
+    }
+    const label = [result.name, result.admin2, result.admin1, result.country]
       .filter((part): part is string => Boolean(part))
       .join(", ");
     setLocation({
@@ -656,19 +744,34 @@ export function ServicesPage() {
       latitude: result.latitude,
       longitude: result.longitude,
       isCurrentLocation: false,
+      source: "manual",
+      accuracyMeters: null,
     });
+    locationRequestId.current += 1;
+    const saved = saveManualLocation({
+      label,
+      latitude: result.latitude,
+      longitude: result.longitude,
+      isCurrentLocation: false,
+      source: "manual",
+      accuracyMeters: null,
+    });
+    setLocating(false);
     setViewCenter([result.latitude, result.longitude]);
     setLocationQuery("");
     setLocationResults([]);
-    setSearchError(null);
+    setSearchError(
+      saved ? null : t("Could not save your selected location for the next visit."),
+    );
     setLocationError(null);
   };
 
   const useCurrentLocation = () => {
     setLocationError(null);
+    setCoarseLocation(null);
     if (typeof navigator === "undefined" || !navigator.geolocation) {
       setLocationError(
-        "This browser does not support location access. Search for a location instead.",
+        t("This browser does not support location access. Search for a location instead."),
       );
       return;
     }
@@ -678,40 +781,96 @@ export function ServicesPage() {
       window.location.hostname !== "localhost"
     ) {
       setLocationError(
-        "Current location requires HTTPS on deployed websites. Search for a location instead.",
+        t("Current location requires HTTPS on deployed websites. Search for a location instead."),
       );
       return;
     }
 
+    const requestId = ++locationRequestId.current;
     setLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const { latitude, longitude } = position.coords;
-        setLocation({
-          label: `Current location (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`,
+    void requestFreshPosition(navigator.geolocation)
+      .then(async ({ latitude, longitude, accuracy, timestamp: positionTimestamp }) => {
+        if (locationRequestId.current !== requestId) return;
+        const timestamp = new Date(positionTimestamp).toISOString();
+        console.info("[nearby-services] fresh geolocation received", {
+          latitude,
+          longitude,
+          accuracyMeters: accuracy,
+          timestamp,
+        });
+        const detectedLocation: NearbyLocation = {
+          label: `${t("Current location")} (${latitude.toFixed(5)}, ${longitude.toFixed(5)})`,
           latitude,
           longitude,
           isCurrentLocation: true,
-        });
+          source: "gps",
+          accuracyMeters: accuracy,
+        };
+        let resolved: GeocodingResult | null = null;
+        try {
+          resolved = await reverseGeocodeLocation(latitude, longitude);
+        } catch (error: unknown) {
+          if (locationRequestId.current !== requestId) return;
+          setLocationError(
+            error instanceof Error
+              ? error.message
+              : t("Could not verify whether the detected location is in Maharashtra."),
+          );
+          setLocating(false);
+          return;
+        }
+        if (
+          !resolved ||
+          !isMaharashtraLocation(resolved.admin1, resolved.country)
+        ) {
+          if (locationRequestId.current !== requestId) return;
+          setLocationError(
+            t("The detected location is outside Maharashtra, India. Please select a Maharashtra location manually."),
+          );
+          setLocating(false);
+          return;
+        }
+        const label = [resolved.name, resolved.admin2, resolved.admin1, resolved.country]
+          .filter((part): part is string => Boolean(part))
+          .join(", ");
+        const verifiedLocation = { ...detectedLocation, label };
+        if (isPoorLocationAccuracy(accuracy)) {
+          setCoarseLocation(verifiedLocation);
+          setLocating(false);
+          return;
+        }
+        clearManualLocation();
+        setLocation(verifiedLocation);
         setViewCenter([latitude, longitude]);
         setLocationQuery("");
         setLocationResults([]);
         setLocating(false);
-      },
-      (error) => {
-        const message =
-          error.code === error.PERMISSION_DENIED
-            ? "Location permission was denied. You can still search for a location manually."
-            : error.code === error.POSITION_UNAVAILABLE
-              ? "Your location is unavailable right now. Please try again or search manually."
-              : error.code === error.TIMEOUT
-                ? "The location request timed out. Please try again or search manually."
-                : "Could not get your location. Please search manually.";
-        setLocationError(message);
+      })
+      .catch((error: unknown) => {
+        if (locationRequestId.current !== requestId) return;
+        if (!(error instanceof LocationDetectionError)) {
+          setLocationError(t("Could not get your location. Please search manually."));
+        } else if (error.failure === "permission-denied") {
+          setLocationError(
+            t("Location permission was denied. You can still search for a location manually."),
+          );
+        } else if (error.failure === "position-unavailable") {
+          setLocationError(
+            t("Your location is unavailable right now. Please try again or search manually."),
+          );
+        } else if (error.failure === "timeout") {
+          setLocationError(
+            t("The location request timed out. Please try again or search manually."),
+          );
+        } else if (error.failure === "invalid-position") {
+          setLocationError(
+            t("The browser returned invalid coordinates. Search for a location manually."),
+          );
+        } else {
+          setLocationError(t("Could not get your location. Please search manually."));
+        }
         setLocating(false);
-      },
-      { enableHighAccuracy: false, timeout: 12_000, maximumAge: 0 },
-    );
+      });
   };
 
   const categoryLabel = (value: ServiceCategory) =>
@@ -731,9 +890,82 @@ export function ServicesPage() {
             <p className="mb-1 text-xs font-medium text-muted-foreground">{t("Selected location")}</p>
             <p className="flex items-start gap-2 text-sm font-semibold">
               <MapPin className="mt-0.5 size-4 shrink-0 text-forest" />
-              <span className="break-words">{location.label}</span>
+              <span className="break-words">
+                {location ? location.label : t("No location selected")}
+              </span>
             </p>
+            {location ? (
+              <p className="mt-1 text-xs text-muted-foreground">
+                {t(
+                  location.source === "gps"
+                    ? "GPS-detected current location"
+                        : location.source === "gps-approximate"
+                          ? "Approximate GPS location"
+                    : location.source === "manual"
+                      ? "Manually selected location"
+                      : location.source === "default"
+                        ? "Default location"
+                      : "Previously detected location (not refreshed)",
+                )}
+                    {(location.source === "gps" || location.source === "gps-approximate") &&
+                      location.accuracyMeters !== null && (
+                <> · {formatT("GPS accuracy: about {meters} m", { meters: Math.round(location.accuracyMeters) })}</>
+                      )}
+              </p>
+            ) : (
+              <p className="mt-1 text-xs text-muted-foreground">
+                {t("Search for a location or use your current location to find nearby services.")}
+              </p>
+            )}
+            {location?.source === "gps" &&
+              location.accuracyMeters !== null &&
+              isPoorLocationAccuracy(location.accuracyMeters) && (
+                <p className="mt-1 text-xs text-amber-700" role="status">
+                  {t("GPS accuracy is low. Search manually for a more precise location.")}
+                </p>
+              )}
           </div>
+          {coarseLocation && (
+            <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm" role="alert">
+              <p className="font-medium">
+                {t("GPS accuracy is insufficient for reliable nearby-services results.")}
+              </p>
+              <p className="mt-1 text-muted-foreground">
+                {t("The detected location is approximate. Search manually for the exact village or choose to continue with this approximate location.")}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {formatT("GPS accuracy: about {meters} m", {
+                  meters: Math.round(coarseLocation.accuracyMeters ?? 0),
+                })}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setCoarseLocation(null);
+                    setLocationQuery(
+                      coarseLocation.label.startsWith(t("Current location"))
+                        ? ""
+                        : coarseLocation.label,
+                    );
+                  }}
+                >
+                  {t("Search manually")}
+                </Button>
+                <Button
+                  onClick={() => {
+                    clearManualLocation();
+                    setLocation({ ...coarseLocation, source: "gps-approximate" });
+                    setViewCenter([coarseLocation.latitude, coarseLocation.longitude]);
+                    setCoarseLocation(null);
+                    setLocationError(null);
+                  }}
+                >
+                  {t("Continue with approximate location")}
+                </Button>
+              </div>
+            </div>
+          )}
           <Button
             variant="outline"
             className="w-full gap-2 md:w-auto"
@@ -754,6 +986,63 @@ export function ServicesPage() {
           </p>
         )}
 
+        <div className="grid gap-2 md:grid-cols-3">
+          <div>
+            <label className="text-xs font-medium text-muted-foreground">
+              {t("District")}
+            </label>
+            <Input
+              className="mt-1"
+              value={districtQuery}
+              onChange={(event) => setDistrictQuery(event.target.value)}
+              placeholder={t("District")}
+            />
+          </div>
+          <div>
+            <label className="text-xs font-medium text-muted-foreground">
+              {t("Taluka")}
+            </label>
+            <Input
+              className="mt-1"
+              value={talukaQuery}
+              onChange={(event) => setTalukaQuery(event.target.value)}
+              placeholder={t("Taluka")}
+            />
+          </div>
+          <div>
+            <label className="text-xs font-medium text-muted-foreground">
+              {t("Village / City")}
+            </label>
+            <Input
+              className="mt-1"
+              value={villageQuery}
+              onChange={(event) => setVillageQuery(event.target.value)}
+              placeholder={t("Village / City")}
+            />
+          </div>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          className="w-fit"
+          onClick={() => {
+            const parts = [
+              villageQuery.trim() || talukaQuery.trim() || districtQuery.trim(),
+              talukaQuery.trim(),
+              districtQuery.trim(),
+              "Maharashtra",
+              "India",
+            ].filter(Boolean);
+            const unique = [...new Set(parts)];
+            if (unique.length < 2) {
+              setSearchError(t("Enter a district, taluka or village/city in Maharashtra."));
+              return;
+            }
+            setLocationQuery(unique.join(", "));
+          }}
+        >
+          {t("Search Maharashtra locations")}
+        </Button>
         <div className="relative">
           <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -778,7 +1067,7 @@ export function ServicesPage() {
                 >
                   <span className="block font-medium">{result.name}</span>
                   <span className="text-xs text-muted-foreground">
-                    {[result.admin1, result.country].filter(Boolean).join(", ")}
+                    {[result.admin2, result.admin1, result.country].filter(Boolean).join(", ")}
                   </span>
                 </button>
               ))}
@@ -832,7 +1121,21 @@ export function ServicesPage() {
           <Badge variant="secondary" className="rounded-full">
             {radius}{t(" km radius\r\n          ")}</Badge>
           {loading && <span>{t("Searching mapped services…")}</span>}
-          {!loading && !loadError && <span>{services.length}{t(" mapped services found")}</span>}
+          {!location ? (
+            <span>{t("Select a location to search for nearby services.")}</span>
+          ) : !loading && !loadError ? (
+            <span>{services.length}{t(" mapped services found")}</span>
+          ) : null}
+          {!loading && !loadError && servicesCached && (
+            <Badge variant="outline" className="rounded-full">
+              {formatT("Cached results · about {age} old", {
+                age:
+                  cacheAgeSeconds < 60
+                    ? `${cacheAgeSeconds}s`
+                    : `${Math.floor(cacheAgeSeconds / 60)}m`,
+              })}
+            </Badge>
+          )}
         </div>
       </Card>
 
@@ -854,7 +1157,7 @@ export function ServicesPage() {
                   <RefreshCw className="size-4" />{t(" Retry map\r\n                ")}</Button>
               </div>
             </div>
-          ) : MapComponent ? (
+          ) : MapComponent && location ? (
             <MapComponent
               services={services}
               location={location}
@@ -868,8 +1171,14 @@ export function ServicesPage() {
             />
           ) : (
             <div className="grid min-h-[24rem] place-items-center text-sm text-muted-foreground">
-              <span className="flex items-center gap-2">
-                <LoaderCircle className="size-4 animate-spin" />{t(" Loading interactive map…\r\n              ")}</span>
+              {location ? (
+                <span className="flex items-center gap-2">
+                  <LoaderCircle className="size-4 animate-spin" />{t(" Loading interactive map…\r\n              ")}</span>
+              ) : (
+                <p className="px-6 text-center">
+                  {t("Choose a location to display the map and search radius.")}
+                </p>
+              )}
             </div>
           )}
         </Card>
@@ -877,11 +1186,15 @@ export function ServicesPage() {
         <section aria-label={t("Nearby service results")} className="min-w-0">
           <div className="mb-3 flex items-center justify-between gap-2">
             <h2 className="font-semibold">{t("Nearby services")}</h2>
-            {!loading && !loadError && (
+            {location && !loading && !loadError && (
               <span className="text-xs text-muted-foreground">{services.length}{t(" results")}</span>
             )}
           </div>
-          {loading ? (
+          {!location ? (
+            <Card className="grid min-h-40 place-items-center p-6 text-center text-sm text-muted-foreground">
+              <p>{t("Choose a location to find nearby services.")}</p>
+            </Card>
+          ) : loading ? (
             <Card className="grid min-h-40 place-items-center gap-2 p-6 text-center text-sm text-muted-foreground">
               <LoaderCircle className="size-6 animate-spin text-forest" />
               <p>{t("Loading mapped services within ")}{radius}{t(" km…")}</p>
@@ -889,19 +1202,22 @@ export function ServicesPage() {
           ) : loadError ? (
             <Card className="gap-3 p-5" role="alert">
               <p className="text-sm text-destructive">{loadError}</p>
-              {(loadErrorStatus === 429 || loadErrorStatus === 503) && (
-                <Button
-                  variant="outline"
-                  className="w-fit"
-                  disabled={retrySeconds > 0}
-                  onClick={() => setSearchRevision((revision) => revision + 1)}
-                >
-                  <RefreshCw className="size-4" />
-                  {retrySeconds > 0
-                    ? formatT("Retry in {seconds}s", { seconds: retrySeconds })
-                    : t("Retry search")}
-                </Button>
+              {loadErrorStatus === 504 && (
+                <p className="text-sm text-muted-foreground">
+                  {t("Provider response timed out. Your map location is still available.")}
+                </p>
               )}
+              <Button
+                variant="outline"
+                className="w-fit"
+                disabled={retrySeconds > 0}
+                onClick={() => setSearchRevision((revision) => revision + 1)}
+              >
+                <RefreshCw className="size-4" />
+                {retrySeconds > 0
+                  ? formatT("Retry in {seconds}s", { seconds: retrySeconds })
+                  : t("Retry search")}
+              </Button>
             </Card>
           ) : services.length === 0 ? (
             <Card className="gap-3 p-5 text-sm text-muted-foreground">

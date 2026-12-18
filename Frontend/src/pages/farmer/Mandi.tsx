@@ -25,6 +25,7 @@ import {
   getMandiLatestUpdate,
   getMandiPrices,
   getMandiPriceHistory,
+  mandiErrorMessage,
   type MandiFilters,
   type MandiLatestUpdate,
   type MandiPrice,
@@ -66,11 +67,12 @@ export function MandiPricesPage() {
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 25, total: 0, totalPages: 0 });
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dateLocale = lang === "mr" ? "mr-IN" : lang === "hi" ? "hi-IN" : "en-IN";
   const notAvailable = t("Not available");
 
-  async function loadPrices() {
+  async function loadPrices(): Promise<string | null> {
     setLoading(true);
     setError(null);
     try {
@@ -96,9 +98,12 @@ export function MandiPricesPage() {
       const response = await getMandiPrices(params);
       setRows(response.data);
       setPagination(response.pagination);
+      return null;
     } catch (err) {
-      console.error("Failed to load Mandi prices", err);
-      setError("The Mandi prices could not be loaded. Please try again.");
+      const message = mandiErrorMessage(err);
+      console.error("Failed to load Mandi prices", { message });
+      setError(message);
+      return message;
     } finally {
       setLoading(false);
     }
@@ -111,10 +116,41 @@ export function MandiPricesPage() {
         setLatest(latestData);
       })
       .catch((err) => {
-        console.error("Failed to load Mandi metadata", err);
-        setError("The Mandi prices could not be loaded. Please try again.");
+        const message = mandiErrorMessage(err);
+        console.error("Failed to load Mandi metadata", { message });
+        setError(message);
       });
   }, []);
+
+  async function refreshMandiData() {
+    setRefreshing(true);
+    setError(null);
+    const [priceError, filterError, latestError] = await Promise.all([
+      loadPrices(),
+      getMandiFilters()
+        .then((data) => {
+          setFilters(data);
+          return null;
+        })
+        .catch((err: unknown) => {
+          const message = mandiErrorMessage(err);
+          console.error("Failed to refresh Mandi filters", { message });
+          return message;
+        }),
+      getMandiLatestUpdate()
+        .then((data) => {
+          setLatest(data);
+          return null;
+        })
+        .catch((err: unknown) => {
+          const message = mandiErrorMessage(err);
+          console.error("Failed to refresh Mandi metadata", { message });
+          return message;
+        }),
+    ]);
+    setError([priceError, filterError, latestError].filter(Boolean).join(" ") || null);
+    setRefreshing(false);
+  }
 
   useEffect(() => {
     void loadPrices();
@@ -212,7 +248,9 @@ export function MandiPricesPage() {
             <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input aria-label={t("Search crop")} value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { setCommodity("All"); setPage(1); void loadPrices(); } }} placeholder={t("Search crop")} className="pl-9" />
           </div>
-          <Button variant="outline" onClick={() => void loadPrices()}><RefreshCw className="mr-2 size-4" />{t("Refresh")}</Button>
+          <Button variant="outline" disabled={refreshing || loading} onClick={() => void refreshMandiData()}>
+            <RefreshCw className={`mr-2 size-4 ${refreshing ? "animate-spin" : ""}`} />{t("Refresh")}
+          </Button>
         </div>
       </Card>
 
@@ -225,7 +263,7 @@ export function MandiPricesPage() {
         <Card className="mb-4 p-5">
           <p className="font-semibold text-destructive">{t("Mandi data unavailable")}</p>
           <p className="mt-1 text-sm text-muted-foreground">{t(error)}</p>
-          <Button className="mt-3" variant="outline" onClick={() => void loadPrices()}>{t("Try again")}</Button>
+          <Button className="mt-3" variant="outline" onClick={() => void refreshMandiData()}>{t("Try again")}</Button>
         </Card>
       ) : null}
 

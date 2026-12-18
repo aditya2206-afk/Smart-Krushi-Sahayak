@@ -1,7 +1,9 @@
 import { createFileRoute, Navigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/skl/AppShell";
 import { useStore } from "@/lib/skl/store";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { RefreshCw } from "lucide-react";
 import type { Role } from "@/lib/skl/data";
 
 import { FarmerDashboard } from "@/pages/farmer/Dashboard";
@@ -107,24 +109,10 @@ export const Route = createFileRoute("/app/$")({
 function AppSplat() {
   const { _splat } = Route.useParams();
   const { tab } = Route.useSearch();
-  const { role, authUser, authChecked, refreshSession } = useStore();
+  const { role, authUser, authChecked, authStatus, refreshSession } = useStore();
   const path = (_splat ?? "").replace(/^\/+|\/+$/g, "");
-  const [verifying, setVerifying] = useState(true);
-  const refreshRef = useRef(refreshSession);
-  refreshRef.current = refreshSession;
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      await refreshRef.current();
-      if (!cancelled) setVerifying(false);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  if (!authChecked || verifying) {
+  if (!authChecked || authStatus === "checking") {
     return (
       <div className="grid min-h-screen place-items-center bg-background">
         <div className="flex flex-col items-center gap-3">
@@ -135,8 +123,30 @@ function AppSplat() {
     );
   }
 
+  if (authStatus === "error") {
+    return (
+      <div className="grid min-h-screen place-items-center bg-background p-4">
+        <Card className="w-full max-w-md gap-4 p-6">
+          <p role="alert" className="text-sm text-destructive">
+            {t("Unable to verify your session. Check your connection and try again.")}
+          </p>
+          <Button
+            className="w-fit"
+            variant="outline"
+            onClick={() => void refreshSession()}
+          >
+            <RefreshCw className="mr-2 size-4" />
+            {t("Retry")}
+          </Button>
+        </Card>
+      </div>
+    );
+  }
+
   // No valid backend session: token missing/invalid/expired was cleared by verify.
-  if (!role || !authUser) return <Navigate to="/login" />;
+  if (authStatus === "unauthenticated" || !role || !authUser) {
+    return <Navigate to="/login" />;
+  }
 
   const [seg = role, page = "dashboard", sub] = path.split("/");
   // Role-based frontend routing: a user may only open their own role's section.

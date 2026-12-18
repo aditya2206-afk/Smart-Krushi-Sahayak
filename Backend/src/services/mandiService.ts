@@ -185,6 +185,17 @@ function sha256(buffer: Buffer): string {
   return crypto.createHash("sha256").update(buffer).digest("hex");
 }
 
+export function safeMandiErrorMessage(error: unknown): string {
+  let message = error instanceof Error ? error.message : "Mandi import failed.";
+  const apiKey = process.env.DATA_GOV_IN_API_KEY?.trim();
+  if (apiKey) {
+    message = message.split(apiKey).join("[redacted]");
+    const encodedKey = encodeURIComponent(apiKey);
+    if (encodedKey !== apiKey) message = message.split(encodedKey).join("[redacted]");
+  }
+  return message.replace(/(api-key=)[^&\s"'<>]+/gi, "$1[redacted]");
+}
+
 async function withRetry<T>(operation: () => Promise<T>, attempts = 3): Promise<T> {
   let delay = 500;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
@@ -272,13 +283,24 @@ export async function importMandiSource(options?: {
   buffer?: Buffer;
   fileName?: string;
   sourceUrl?: string;
-}): Promise<{ runId: number; imported: number; updated: number; rejected: number; latestReportingDate: Date | null }> {
+}): Promise<{
+  runId: number;
+  recordsRead: number;
+  imported: number;
+  updated: number;
+  rejected: number;
+  latestReportingDate: Date | null;
+}> {
   if (importLock) throw new Error("A mandi import is already in progress.");
   importLock = true;
 
   let runId: number | null = null;
   try {
     const isApiImport = !options?.buffer;
+    console.info("[Mandi] Sync started", {
+      source: MandiSource.name,
+      mode: isApiImport ? "data.gov.in API" : "file upload",
+    });
     const sourceUrl = isApiImport
       ? MandiSource.apiUrl
       : options?.sourceUrl ?? MandiSource.resourceUrl;
@@ -326,8 +348,17 @@ export async function importMandiSource(options?: {
           latestReportingDate: priorRun.latestReportingDate,
         },
       });
+      console.info("[Mandi] Sync completed", {
+        runId: run.id,
+        recordsRead: 0,
+        added: 0,
+        updated: 0,
+        rejected: 0,
+        latestReportingDate: priorRun.latestReportingDate?.toISOString().slice(0, 10) ?? null,
+      });
       return {
         runId: run.id,
+        recordsRead: 0,
         imported: 0,
         updated: 0,
         rejected: 0,
@@ -463,16 +494,32 @@ export async function importMandiSource(options?: {
         latestReportingDate,
       },
     });
-    return { runId: run.id, imported, updated, rejected, latestReportingDate };
+    console.info("[Mandi] Sync completed", {
+      runId: run.id,
+      recordsRead: rows.length,
+      added: imported,
+      updated,
+      rejected,
+      latestReportingDate: latestReportingDate.toISOString().slice(0, 10),
+    });
+    return { runId: run.id, recordsRead: rows.length, imported, updated, rejected, latestReportingDate };
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Mandi import failed";
+    const message = safeMandiErrorMessage(error);
+    console.error("[Mandi] Sync failed", { runId, reason: message });
     if (runId !== null) {
-      await prisma.mandiImportRun.update({
-        where: { id: runId },
-        data: { status: "FAILED", completedAt: new Date(), errorMessage: message },
-      });
+      try {
+        await prisma.mandiImportRun.update({
+          where: { id: runId },
+          data: { status: "FAILED", completedAt: new Date(), errorMessage: message },
+        });
+      } catch (persistError) {
+        console.error("[Mandi] Failed to persist import failure status", {
+          runId,
+          reason: safeMandiErrorMessage(persistError),
+        });
+      }
     }
-    throw error;
+    throw new Error(message);
   } finally {
     importLock = false;
   }

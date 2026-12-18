@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from "express";
 import {
   getForecast,
   nearbyServices,
+  reverseSearchLocation,
   searchLocation,
 } from "../controllers/weatherController.js";
 
@@ -47,6 +48,7 @@ function nearbyServicesRateLimit(
 // be accessible to any farmer without requiring authentication.
 router.get("/weather/forecast", getForecast);
 router.get("/locations/search", searchLocation);
+router.get("/locations/reverse", reverseSearchLocation);
 router.get(
   "/locations/nearby-services",
   nearbyServicesRateLimit,

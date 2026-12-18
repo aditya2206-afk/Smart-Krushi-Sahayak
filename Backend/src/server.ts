@@ -1,5 +1,4 @@
 import cors from "cors";
-import dotenv from "dotenv";
 import express, { type Request, type Response } from "express";
 import path from "node:path";
 import { prisma } from "./lib/prisma.js";
@@ -18,14 +17,31 @@ import mandiRoutes from "./routes/mandiRoutes.js";
 import governmentSchemeRoutes from "./routes/governmentSchemeRoutes.js";
 import { startMandiScheduler } from "./services/mandiScheduler.js";
 
-dotenv.config();
-
 const app = express();
 const PORT = process.env.PORT ? Number(process.env.PORT) : 5000;
+const clientOrigins: string[] | true = (() => {
+  const configuredClientUrl = process.env.CLIENT_URL;
+  if (!configuredClientUrl) return true;
+  const origins = [configuredClientUrl];
+  if (process.env.NODE_ENV !== "production") {
+    try {
+      const clientUrl = new URL(configuredClientUrl);
+      if (clientUrl.hostname === "localhost" || clientUrl.hostname === "127.0.0.1") {
+        const loopbackOrigin = new URL(clientUrl);
+        loopbackOrigin.hostname =
+          clientUrl.hostname === "localhost" ? "127.0.0.1" : "localhost";
+        origins.push(loopbackOrigin.origin);
+      }
+    } catch {
+      console.warn("[CORS] CLIENT_URL is not a valid URL; using its configured origin only.");
+    }
+  }
+  return origins;
+})();
 
 app.use(
   cors({
-    origin: process.env.CLIENT_URL ? [process.env.CLIENT_URL] : true,
+    origin: clientOrigins,
     credentials: true,
   })
 );
@@ -48,7 +64,6 @@ app.use("/api/media", mediaRoutes);
 app.use("/api", weatherRoutes);
 app.use("/api", mandiRoutes);
 app.use("/api/schemes", governmentSchemeRoutes);
-startMandiScheduler();
 // Serve officer certificate files (generated filenames only, no FS paths).
 app.use("/uploads", express.static(path.resolve(process.cwd(), "uploads")));
 
@@ -87,6 +102,22 @@ app.get("/api/db-test", async (_req: Request, res: Response) => {
   }
 });
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`Smart Krushi Sahayak backend running on port ${PORT}`);
+  startMandiScheduler();
+});
+
+server.on("error", (error: NodeJS.ErrnoException) => {
+  if (error.code === "EADDRINUSE") {
+    console.error(`Smart Krushi Sahayak cannot start: port ${PORT} is already occupied. No process was stopped.`);
+    if (PORT === 5000) {
+      console.error(
+        "Set PORT=5001 for the backend and VITE_API_URL=http://localhost:5001 for the frontend, then restart Vite.",
+      );
+    }
+    process.exitCode = 1;
+    return;
+  }
+  console.error("Smart Krushi Sahayak backend failed to start:", error.message);
+  process.exitCode = 1;
 });

@@ -59,16 +59,32 @@ export interface MandiImportRun {
 
 export interface MandiImportResult {
   runId: number;
+  recordsRead: number;
   imported: number;
   updated: number;
   rejected: number;
   latestReportingDate: string | null;
 }
 
+function httpErrorMessage(status: number, message: string | undefined, fallback: string): string {
+  if (message) return message;
+  if (status === 404) {
+    return "Mandi endpoint not found. Check VITE_API_URL and the backend route.";
+  }
+  if (status >= 500) {
+    return `Mandi service unavailable (HTTP ${status}). Check the backend and database logs.`;
+  }
+  return fallback;
+}
+
 async function readEnvelope<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => null) as { success?: boolean; data?: T; message?: string } | null;
-  if (!res.ok) throw new Error(body?.message ?? "Mandi data request failed.");
-  if (!body?.success) throw new Error(body?.message ?? "Mandi data request failed.");
+  if (!res.ok) {
+    throw new Error(httpErrorMessage(res.status, body?.message, "Mandi data request failed."));
+  }
+  if (!body?.success || body.data === undefined) {
+    throw new Error(body?.message ?? "The Mandi API returned an invalid response.");
+  }
   return body.data as T;
 }
 
@@ -77,11 +93,26 @@ export async function getMandiPrices(params: URLSearchParams): Promise<MandiPage
   const body = await res.json().catch(() => null) as
     | { success?: boolean; data?: MandiPrice[]; pagination?: MandiPageResponse["pagination"]; message?: string }
     | null;
-  if (!res.ok || !body?.success) throw new Error(body?.message ?? "Failed to load mandi prices.");
+  if (!res.ok) {
+    throw new Error(httpErrorMessage(res.status, body?.message, "Failed to load mandi prices."));
+  }
+  if (!body?.success || !Array.isArray(body.data) || !body.pagination) {
+    throw new Error(body?.message ?? "The Mandi API returned an invalid prices response.");
+  }
   return {
-    data: body.data ?? [],
-    pagination: body.pagination ?? { page: 1, limit: 25, total: 0, totalPages: 0 },
+    data: body.data,
+    pagination: body.pagination,
   };
+}
+
+export function mandiErrorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    if (/failed to fetch|networkerror|load failed/i.test(error.message)) {
+      return `Cannot reach Mandi data at ${API_BASE_URL}. Check the backend connection and try again.`;
+    }
+    if (error.message.trim()) return error.message;
+  }
+  return "Mandi data is unavailable. Please try again.";
 }
 
 export async function getMandiFilters(): Promise<MandiFilters> {
