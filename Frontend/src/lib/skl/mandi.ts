@@ -15,6 +15,8 @@ export interface MandiPrice {
   unit: string | null;
   source: string;
   importedAt: string;
+  importRunId: number | null;
+  officialVerifiedAt: string | null;
 }
 
 export interface MandiFilters {
@@ -26,10 +28,23 @@ export interface MandiFilters {
 
 export interface MandiLatestUpdate {
   latestSuccessfulImportAt: string | null;
+  latestAttemptAt: string | null;
   latestSourceReportingDate: string | null;
+  latestMaharashtraReportingDate: string | null;
   sourceName: string;
   sourceUrl: string;
   importStatus: string;
+  recordsRead: number;
+  recordsImported: number;
+  recordsUpdated: number;
+  recordsRejected: number;
+  recordsMatched: number;
+  recordsSkipped: number;
+  fallbackUsed: boolean;
+  dataSource: string;
+  officialLiveVerifiedCount: number;
+  officialLiveVerifiedAt: string | null;
+  failureReason: string | null;
   freshness: string;
 }
 
@@ -53,8 +68,11 @@ export interface MandiImportRun {
   recordsImported: number;
   recordsUpdated: number;
   recordsRejected: number;
+  recordsMatched: number;
+  recordsSkipped: number;
   latestReportingDate: string | null;
   fileName: string | null;
+  errorMessage: string | null;
 }
 
 export interface MandiImportResult {
@@ -63,7 +81,11 @@ export interface MandiImportResult {
   imported: number;
   updated: number;
   rejected: number;
+  matched: number;
+  skipped: number;
   latestReportingDate: string | null;
+  status: "SUCCESS" | "NO_NEW_DATA";
+  message: string;
 }
 
 function httpErrorMessage(status: number, message: string | undefined, fallback: string): string {

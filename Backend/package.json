@@ -8,7 +8,7 @@
     "dev": "tsx watch src/server.ts",
     "prestart": "node scripts/check-port.js",
     "build": "tsc",
-    "test": "tsx --test tests/nearbyServicesService.test.ts",
+    "test": "tsx --test tests/*.test.ts",
     "start": "tsx src/server.ts",
     "seed:government-schemes": "tsx prisma/seed-government-schemes.ts"
   },

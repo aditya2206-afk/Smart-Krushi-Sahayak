@@ -179,6 +179,18 @@ export function MandiPricesPage() {
     [history, dateLocale, notAvailable],
   );
 
+  const indiaToday = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  const latestMaharashtraDate = latest?.latestMaharashtraReportingDate
+    ? new Date(latest.latestMaharashtraReportingDate).toISOString().slice(0, 10)
+    : null;
+  const showingHistoricalFallback =
+    Boolean(latestMaharashtraDate) && latestMaharashtraDate !== indiaToday;
+
   return (
     <>
       <PageHeader
@@ -193,14 +205,25 @@ export function MandiPricesPage() {
           <p className="font-semibold">{t("Maharashtra")}</p>
         </Card>
         <Card className="gap-0 p-4">
-          <p className="text-xs text-muted-foreground">{t("Latest reporting date")}</p>
-          <p className="font-semibold">{dateLabel(latest?.latestSourceReportingDate ?? null, dateLocale, notAvailable)}</p>
+          <p className="text-xs text-muted-foreground">{t("Official source")}</p>
+          <p className="font-semibold">{latest?.sourceName ?? t("AGMARKNET-derived data from data.gov.in")}</p>
+        </Card>
+        <Card className="gap-0 p-4">
+          <p className="text-xs text-muted-foreground">{t("Latest Maharashtra reporting date")}</p>
+          <p className="font-semibold">{dateLabel(latest?.latestMaharashtraReportingDate ?? null, dateLocale, notAvailable)}</p>
         </Card>
         <Card className="gap-0 p-4">
           <p className="text-xs text-muted-foreground">{t("Last successful import")}</p>
           <p className="font-semibold">{latest?.latestSuccessfulImportAt ? dateLabel(latest.latestSuccessfulImportAt, dateLocale, notAvailable) : notAvailable}</p>
         </Card>
       </div>
+
+      {showingHistoricalFallback ? (
+        <Card className="mb-4 gap-0 border-amber-300 bg-amber-50 p-4 text-sm">
+          {t("Today's Mandi prices are not yet available. Showing the latest available Maharashtra prices from")}{" "}
+          {latestMaharashtraDate ? dateLabel(latestMaharashtraDate, dateLocale, notAvailable) : notAvailable}.
+        </Card>
+      ) : null}
 
       <Card className="mb-4 gap-0 p-4">
         <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-5">
@@ -296,7 +319,15 @@ export function MandiPricesPage() {
                     <TableCell>{price(row.minPrice)}</TableCell>
                     <TableCell>{price(row.maxPrice)}</TableCell>
                     <TableCell className="font-semibold text-forest">{price(row.modalPrice)}</TableCell>
-                    <TableCell>{dateLabel(row.arrivalDate, dateLocale, notAvailable)}<span className="block text-xs text-muted-foreground">{row.unit ? t(row.unit) : t("Unit not specified")}</span></TableCell>
+                    <TableCell>
+                      {dateLabel(row.arrivalDate, dateLocale, notAvailable)}
+                      <span className="block text-xs text-muted-foreground">{row.unit ? t(row.unit) : t("Unit not specified")}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        {row.officialVerifiedAt
+                          ? t("Live-verified official API record")
+                          : t("Older record — individual source provenance not independently verified")}
+                      </span>
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>

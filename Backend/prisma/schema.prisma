@@ -347,15 +347,19 @@ model MandiPriceRecord {
   unit           String?
   source         String
   sourceRecordId String
+  importRunId    Int?
+  officialVerifiedAt DateTime?
   importedAt     DateTime @default(now())
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
+  importRun      MandiImportRun? @relation("MandiImportRunRecords", fields: [importRunId], references: [id])
 
   @@unique([source, sourceRecordId])
   @@index([state, arrivalDate])
   @@index([district, arrivalDate])
   @@index([commodity, arrivalDate])
   @@index([market, arrivalDate])
+  @@index([importRunId])
 }
 
 model MandiImportRun {
@@ -368,11 +372,20 @@ model MandiImportRun {
   recordsImported    Int       @default(0)
   recordsUpdated     Int       @default(0)
   recordsRejected    Int       @default(0)
+  recordsMatched     Int       @default(0)
+  recordsSkipped     Int       @default(0)
   latestReportingDate DateTime? @db.Date
+  sourceReportingDate DateTime? @db.Date
+  maharashtraReportingDate DateTime? @db.Date
+  fallbackUsed       Boolean   @default(false)
+  dataSource         String?
   errorMessage       String?
   fileName           String?
   fileChecksum       String?
   sourceUrl          String?
+  officialLiveVerifiedAt DateTime?
+  officialLiveVerifiedCount Int @default(0)
+  records            MandiPriceRecord[] @relation("MandiImportRunRecords")
 
   @@index([source, startedAt])
   @@index([status, startedAt])

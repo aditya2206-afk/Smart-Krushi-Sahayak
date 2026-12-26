@@ -71,13 +71,17 @@ export async function getMandiFiltersEndpoint(_req: Request, res: Response): Pro
 }
 
 export async function getMandiLatestUpdate(_req: Request, res: Response): Promise<void> {
-  const [latestSuccessful, latestRun, latestPrice] = await Promise.all([
+  const [latestSuccessful, latestRun, latestSourceRun, latestPrice] = await Promise.all([
     prisma.mandiImportRun.findFirst({
       where: { source: MandiSource.name, status: "SUCCESS" },
       orderBy: { completedAt: "desc" },
     }),
     prisma.mandiImportRun.findFirst({
       where: { source: MandiSource.name },
+      orderBy: { startedAt: "desc" },
+    }),
+    prisma.mandiImportRun.findFirst({
+      where: { source: MandiSource.name, sourceReportingDate: { not: null } },
       orderBy: { startedAt: "desc" },
     }),
     prisma.mandiPriceRecord.findFirst({
@@ -90,10 +94,25 @@ export async function getMandiLatestUpdate(_req: Request, res: Response): Promis
     success: true,
     data: {
       latestSuccessfulImportAt: latestSuccessful?.completedAt ?? null,
-      latestSourceReportingDate: latestPrice?.arrivalDate ?? null,
+      latestAttemptAt: latestRun?.startedAt ?? null,
+      latestSourceReportingDate:
+        latestSourceRun?.sourceReportingDate ?? latestSourceRun?.latestReportingDate ?? null,
+      latestMaharashtraReportingDate:
+        latestPrice?.arrivalDate ?? latestRun?.maharashtraReportingDate ?? null,
       sourceName: MandiSource.name,
       sourceUrl: MandiSource.resourceUrl,
       importStatus: latestRun?.status ?? "NOT_IMPORTED",
+      recordsRead: latestRun?.recordsRead ?? 0,
+      recordsImported: latestRun?.recordsImported ?? 0,
+      recordsUpdated: latestRun?.recordsUpdated ?? 0,
+      recordsRejected: latestRun?.recordsRejected ?? 0,
+      recordsMatched: latestRun?.recordsMatched ?? 0,
+      recordsSkipped: latestRun?.recordsSkipped ?? 0,
+      fallbackUsed: latestRun?.fallbackUsed ?? false,
+      dataSource: latestRun?.dataSource ?? "No synchronization source recorded",
+      officialLiveVerifiedCount: latestRun?.officialLiveVerifiedCount ?? 0,
+      officialLiveVerifiedAt: latestRun?.officialLiveVerifiedAt ?? null,
+      failureReason: latestRun?.status === "FAILED" ? latestRun.errorMessage : null,
       freshness: latestPrice?.arrivalDate
         ? "Daily reported market observations"
         : "No verified mandi records imported",

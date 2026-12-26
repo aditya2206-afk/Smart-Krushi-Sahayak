@@ -93,7 +93,13 @@ import {
   SCHEMES,
   SERVICES,
 } from "@/lib/skl/data";
-import { formatLocalizedDateLabel, formatLocalizedNumber, formatT, t } from "@/lib/skl/i18n";
+import {
+  formatLocalizedDateLabel,
+  formatLocalizedDateTime,
+  formatLocalizedNumber,
+  formatT,
+  t,
+} from "@/lib/skl/i18n";
 import {
   createAdminScheme,
   deleteAdminScheme,
@@ -108,7 +114,14 @@ import {
 const COLORS = ["#2E7D32", "#66BB6A", "#F9A825", "#26A69A", "#8D6E63", "#5C6BC0"];
 
 function formatMandiDate(value: string | null | undefined): string {
-  return value ? formatLocalizedDateLabel(value) : t("Not available");
+  if (!value) return t("Not available");
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return formatLocalizedDateLabel(value);
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(date);
 }
 
 function MandiImportPanel() {
@@ -188,13 +201,13 @@ function MandiImportPanel() {
     try {
       const result = await syncMandiSource();
       await refreshImportStatus();
-      toast.success(formatT("Source sync completed: {fetched} fetched, {imported} new, {updated} updated, {rejected} rejected. Reporting date: {date}.", {
-        fetched: formatLocalizedNumber(result.recordsRead),
-        imported: formatLocalizedNumber(result.imported),
-        updated: formatLocalizedNumber(result.updated),
-        rejected: formatLocalizedNumber(result.rejected),
-        date: formatMandiDate(result.latestReportingDate),
-      }));
+      if (result.status === "NO_NEW_DATA") {
+        toast.info(formatT("No new Maharashtra mandi data was available. Reporting date: {date}. Existing records were preserved.", {
+          date: formatMandiDate(result.latestReportingDate),
+        }));
+      } else {
+        toast.success(result.message);
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Mandi source sync failed.");
     } finally {
@@ -250,14 +263,49 @@ function MandiImportPanel() {
             <p className="font-semibold">{formatMandiDate(latest?.latestSourceReportingDate)}</p>
           </Card>
           <Card className="gap-0 p-3">
-            <p className="text-xs text-muted-foreground">{t("Latest successful import")}</p>
-            <p className="font-semibold">{formatMandiDate(latest?.latestSuccessfulImportAt)}</p>
+            <p className="text-xs text-muted-foreground">{t("Latest Maharashtra reporting date")}</p>
+            <p className="font-semibold">{formatMandiDate(latest?.latestMaharashtraReportingDate)}</p>
           </Card>
+          <Card className="gap-0 p-3">
+            <p className="text-xs text-muted-foreground">{t("Latest successful import")}</p>
+            <p className="font-semibold">{latest?.latestSuccessfulImportAt ? formatLocalizedDateTime(latest.latestSuccessfulImportAt) : t("Not available")}</p>
+          </Card>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
           <Card className="gap-0 p-3">
             <p className="text-xs text-muted-foreground">{t("Latest import status")}</p>
             <p className="font-semibold">{t(latest?.importStatus ?? (loading ? "Loading…" : "Not imported"))}</p>
           </Card>
+          <Card className="gap-0 p-3">
+            <p className="text-xs text-muted-foreground">{t("Data source or fallback")}</p>
+            <p className="font-semibold">{latest?.fallbackUsed ? t("Existing PostgreSQL records") : t(latest?.dataSource ?? "Not available")}</p>
+          </Card>
+          <Card className="gap-0 p-3">
+            <p className="text-xs text-muted-foreground">{t("Records rejected")}</p>
+            <p className="font-semibold">{formatLocalizedNumber(latest?.recordsRejected ?? 0)}</p>
+          </Card>
         </div>
+        <div className="grid gap-3 sm:grid-cols-4">
+          <Card className="gap-0 p-3">
+            <p className="text-xs text-muted-foreground">{t("Last synchronization attempt")}</p>
+            <p className="font-semibold">{latest?.latestAttemptAt ? formatLocalizedDateTime(latest.latestAttemptAt) : t("Not available")}</p>
+          </Card>
+          <Card className="gap-0 p-3">
+            <p className="text-xs text-muted-foreground">{t("Records received")}</p>
+            <p className="font-semibold">{formatLocalizedNumber(latest?.recordsRead ?? 0)}</p>
+          </Card>
+          <Card className="gap-0 p-3">
+            <p className="text-xs text-muted-foreground">{t("Records imported")}</p>
+            <p className="font-semibold">{formatLocalizedNumber(latest?.recordsImported ?? 0)}</p>
+          </Card>
+          <Card className="gap-0 p-3">
+            <p className="text-xs text-muted-foreground">{t("Records updated")}</p>
+            <p className="font-semibold">{formatLocalizedNumber(latest?.recordsUpdated ?? 0)}</p>
+          </Card>
+        </div>
+        {latest?.failureReason ? (
+          <p role="alert" className="text-sm text-destructive">{t("Failure reason")}: {latest.failureReason}</p>
+        ) : null}
 
         {runs.length > 0 ? (
           <div className="overflow-x-auto">
@@ -272,12 +320,13 @@ function MandiImportPanel() {
                   <TableHead>{t("Updated")}</TableHead>
                   <TableHead>{t("Rejected")}</TableHead>
                   <TableHead>{t("Reporting date")}</TableHead>
+                  <TableHead>{t("Failure reason")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {runs.slice(0, 5).map((run) => (
                   <TableRow key={run.id}>
-                    <TableCell>{formatMandiDate(run.startedAt)}</TableCell>
+                    <TableCell>{formatLocalizedDateTime(run.startedAt)}</TableCell>
                     <TableCell>{run.fileName ?? t("Source download")}</TableCell>
                     <TableCell>{run.status}</TableCell>
                     <TableCell>{run.recordsRead}</TableCell>
@@ -285,6 +334,7 @@ function MandiImportPanel() {
                     <TableCell>{run.recordsUpdated}</TableCell>
                     <TableCell>{run.recordsRejected}</TableCell>
                     <TableCell>{formatMandiDate(run.latestReportingDate)}</TableCell>
+                    <TableCell>{run.errorMessage ?? "—"}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
