@@ -32,6 +32,22 @@ interface DataGovApiResponse {
   total?: unknown;
   updated_date?: unknown;
   records?: unknown;
+  status?: unknown;
+  message?: unknown;
+}
+
+export class MandiNoNewDataError extends Error {
+  latestReportingDate: Date | null;
+  sourceReportingDate: Date | null;
+  recordsRead: number;
+
+  constructor(latestReportingDate: Date | null, sourceReportingDate: Date | null = null, recordsRead = 0) {
+    super("The data.gov.in API returned no Maharashtra mandi records.");
+    this.name = "MandiNoNewDataError";
+    this.latestReportingDate = latestReportingDate;
+    this.sourceReportingDate = sourceReportingDate;
+    this.recordsRead = recordsRead;
+  }
 }
 
 interface StagedMandiRecord {
@@ -50,7 +66,48 @@ interface StagedMandiRecord {
     unit: null;
     source: string;
     sourceRecordId: string;
+    importRunId: number;
+    officialVerifiedAt: Date | null;
   };
+}
+
+export function mandiCanonicalSourceRecordId(fields: {
+  state: string;
+  district: string;
+  market: string;
+  commodity: string;
+  variety: string | null;
+  grade: string | null;
+  arrivalDate: Date;
+}): string {
+  const canonical = JSON.stringify([
+    fields.state,
+    fields.district,
+    fields.market,
+    fields.commodity,
+    fields.variety,
+    fields.grade,
+    fields.arrivalDate.toISOString().slice(0, 10),
+  ]);
+  return crypto.createHash("sha256").update(canonical).digest("hex");
+}
+
+export function mandiPricesChanged(source: {
+  minPrice: string | null;
+  maxPrice: string | null;
+  modalPrice: string | null;
+}, existing: {
+  minPrice: unknown;
+  maxPrice: unknown;
+  modalPrice: unknown;
+}): boolean {
+  return (source.minPrice ?? null) !== (existing.minPrice?.toString() ?? null) ||
+    (source.maxPrice ?? null) !== (existing.maxPrice?.toString() ?? null) ||
+    (source.modalPrice ?? null) !== (existing.modalPrice?.toString() ?? null);
+}
+
+export function mandiSyncStatus(imported: number, updated: number): "SUCCESS" | "NO_NEW_DATA" {
+  return imported > 0 || updated > 0 ? "SUCCESS" : "NO_NEW_DATA";
 }
 
 function clean(value: unknown): string | null {
@@ -63,7 +120,7 @@ function priceValue(value: unknown): string | number | null {
   return typeof value === "string" || typeof value === "number" ? value : null;
 }
 
-function parseArrivalDate(value: unknown): Date | null {
+export function parseArrivalDate(value: unknown): Date | null {
   const text = clean(value);
   if (!text) return null;
   let match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
@@ -89,6 +146,12 @@ function parseArrivalDate(value: unknown): Date | null {
     ) return date;
   }
   return null;
+}
+
+export function parseSourceReportingDate(value: string): Date | null {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
 }
 
 function parsePrice(value: unknown): string | null {
@@ -202,6 +265,12 @@ async function withRetry<T>(operation: () => Promise<T>, attempts = 3): Promise<
     try {
       return await operation();
     } catch (error) {
+      if (
+        error instanceof Error &&
+        /(API key|rate limit|HTTP 401|HTTP 403|HTTP 429)/i.test(error.message)
+      ) {
+        throw error;
+      }
       if (attempt === attempts) throw error;
       await new Promise((resolve) => setTimeout(resolve, delay));
       delay *= 2;
@@ -210,7 +279,54 @@ async function withRetry<T>(operation: () => Promise<T>, attempts = 3): Promise<
   throw new Error("Import retry exhausted");
 }
 
-async function fetchDataGovMandiRows(apiKey: string): Promise<RawMandiRow[]> {
+async function requestDataGovPayload(url: URL, apiKey: string): Promise<DataGovApiResponse> {
+  return withRetry(async () => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30_000);
+    try {
+      const response = await fetch(url, {
+        headers: { "User-Agent": "Smart-Krushi-Sahayak/1.0", Accept: "application/json" },
+        signal: controller.signal,
+      });
+      if (response.status === 401 || response.status === 403) {
+        throw new Error(`data.gov.in rejected the API key (HTTP ${response.status}).`);
+      }
+      if (response.status === 429) {
+        throw new Error("data.gov.in rate limit exceeded (HTTP 429).");
+      }
+      if (!response.ok) throw new Error(`data.gov.in API returned HTTP ${response.status}`);
+      const contentType = response.headers.get("content-type") ?? "";
+      if (!contentType.includes("json")) {
+        throw new Error(`Unexpected data.gov.in API content type: ${contentType}`);
+      }
+      const payload = await response.json() as DataGovApiResponse;
+      if (clean(payload.status) && clean(payload.status)?.toLowerCase() !== "ok") {
+        throw new Error(`data.gov.in API error: ${clean(payload.message) ?? "unknown response status"}`);
+      }
+      return payload;
+    } finally {
+      clearTimeout(timeout);
+    }
+  });
+}
+
+function indiaDateKey(date: Date): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+async function fetchDataGovMandiRows(apiKey: string): Promise<{
+  rows: RawMandiRow[];
+  reportingDate: Date;
+  sourceReportingDate: Date | null;
+  availability: "today" | "yesterday" | "historical";
+}> {
   const rows: RawMandiRow[] = [];
   const pageSize = 1000;
   let total: number | null = null;
@@ -223,26 +339,9 @@ async function fetchDataGovMandiRows(apiKey: string): Promise<RawMandiRow[]> {
     url.searchParams.set("format", "json");
     url.searchParams.set("offset", String(offset));
     url.searchParams.set("limit", String(pageSize));
-    url.searchParams.set("filters[state.keyword]", "Maharashtra");
+    url.searchParams.set("filters[state]", "Maharashtra");
 
-    const payload = await withRetry(async () => {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 30_000);
-      try {
-        const response = await fetch(url, {
-          headers: { "User-Agent": "Smart-Krushi-Sahayak/1.0", Accept: "application/json" },
-          signal: controller.signal,
-        });
-        if (!response.ok) throw new Error(`data.gov.in API returned HTTP ${response.status}`);
-        const contentType = response.headers.get("content-type") ?? "";
-        if (!contentType.includes("json")) {
-          throw new Error(`Unexpected data.gov.in API content type: ${contentType}`);
-        }
-        return await response.json() as DataGovApiResponse;
-      } finally {
-        clearTimeout(timeout);
-      }
-    });
+    const payload = await requestDataGovPayload(url, apiKey);
 
     if (!Array.isArray(payload.records)) {
       throw new Error("The data.gov.in API response did not contain a records array.");
@@ -270,13 +369,46 @@ async function fetchDataGovMandiRows(apiKey: string): Promise<RawMandiRow[]> {
     if (offset >= total) break;
   }
 
-  if (total === null || total === 0 || rows.length === 0) {
-    throw new Error("The data.gov.in API returned no Maharashtra mandi records.");
+  if (total === null) {
+    throw new Error("The data.gov.in API did not return a total record count.");
   }
-  if (rows.length !== total) {
-    throw new Error(`Incomplete data.gov.in response: received ${rows.length} of ${total} records.`);
+  if (total === 0 || rows.length === 0) {
+    throw new MandiNoNewDataError(null, null, rows.length);
   }
-  return rows;
+  if (rows.length !== total) throw new Error(`Incomplete data.gov.in response: received ${rows.length} of ${total} records.`);
+  const maharashtraRows = rows.filter((row) => /^maharashtra$/i.test(clean(row.state)?.trim() ?? ""));
+  const sourceReportingDate = updatedDate ? parseSourceReportingDate(updatedDate) : null;
+  if (maharashtraRows.length === 0) {
+    throw new MandiNoNewDataError(null, sourceReportingDate, rows.length);
+  }
+
+  const nowIndia = new Date();
+  const todayKey = indiaDateKey(nowIndia);
+  const yesterdayKey = indiaDateKey(new Date(nowIndia.getTime() - 24 * 60 * 60 * 1000));
+  const datedRows = maharashtraRows.map((row) => ({
+    row,
+    date: parseArrivalDate(row.arrivalDate),
+  })).filter((item): item is { row: RawMandiRow; date: Date } => item.date !== null);
+
+  const todayRows = datedRows.filter((item) => item.date.toISOString().slice(0, 10) === todayKey);
+  if (todayRows.length > 0) {
+    return { rows: todayRows.map((item) => item.row), reportingDate: todayRows[0].date, sourceReportingDate, availability: "today" };
+  }
+
+  const yesterdayRows = datedRows.filter((item) => item.date.toISOString().slice(0, 10) === yesterdayKey);
+  if (yesterdayRows.length > 0) {
+    return { rows: yesterdayRows.map((item) => item.row), reportingDate: yesterdayRows[0].date, sourceReportingDate, availability: "yesterday" };
+  }
+
+  let latestDate: Date | null = null;
+  for (const item of datedRows) {
+    if (!latestDate || item.date > latestDate) latestDate = item.date;
+  }
+  if (!latestDate) throw new MandiNoNewDataError(null, sourceReportingDate, rows.length);
+  const latestRows = datedRows
+    .filter((item) => item.date.getTime() === latestDate?.getTime())
+    .map((item) => item.row);
+  return { rows: latestRows, reportingDate: latestDate, sourceReportingDate, availability: "historical" };
 }
 
 export async function importMandiSource(options?: {
@@ -289,7 +421,11 @@ export async function importMandiSource(options?: {
   imported: number;
   updated: number;
   rejected: number;
+  matched: number;
+  skipped: number;
   latestReportingDate: Date | null;
+  status: "SUCCESS" | "NO_NEW_DATA";
+  message: string;
 }> {
   if (importLock) throw new Error("A mandi import is already in progress.");
   importLock = true;
@@ -316,6 +452,8 @@ export async function importMandiSource(options?: {
 
     let rows: RawMandiRow[];
     let checksum: string;
+    let availability: "today" | "yesterday" | "historical" | null = null;
+    let sourceReportingDate: Date | null = null;
     const fileName = options?.fileName ?? "data.gov.in-current-mandi.json";
 
     if (options?.buffer) {
@@ -326,7 +464,10 @@ export async function importMandiSource(options?: {
       if (!apiKey) {
         throw new Error("DATA_GOV_IN_API_KEY is required for automatic mandi imports.");
       }
-      rows = await fetchDataGovMandiRows(apiKey);
+      const fetched = await fetchDataGovMandiRows(apiKey);
+      rows = fetched.rows;
+      availability = fetched.availability;
+      sourceReportingDate = fetched.sourceReportingDate;
       checksum = sha256(Buffer.from(JSON.stringify(rows)));
     }
 
@@ -345,6 +486,8 @@ export async function importMandiSource(options?: {
           recordsImported: 0,
           recordsUpdated: 0,
           recordsRejected: 0,
+          recordsMatched: 0,
+          recordsSkipped: 0,
           latestReportingDate: priorRun.latestReportingDate,
         },
       });
@@ -362,7 +505,11 @@ export async function importMandiSource(options?: {
         imported: 0,
         updated: 0,
         rejected: 0,
+        matched: 0,
+        skipped: 0,
         latestReportingDate: priorRun.latestReportingDate,
+        status: "SUCCESS",
+        message: "The file import completed.",
       };
     }
 
@@ -371,6 +518,7 @@ export async function importMandiSource(options?: {
     }
 
     let rejected = 0;
+    let duplicateSkipped = 0;
     let latestReportingDate: Date | null = null;
     const stagedRecords = new Map<string, StagedMandiRecord>();
 
@@ -413,6 +561,10 @@ export async function importMandiSource(options?: {
         arrivalDate.toISOString().slice(0, 10),
       ]);
       const sourceRecordId = crypto.createHash("sha256").update(canonical).digest("hex");
+      if (stagedRecords.has(sourceRecordId)) {
+        duplicateSkipped += 1;
+        continue;
+      }
       stagedRecords.set(sourceRecordId, {
         sourceRecordId,
         data: {
@@ -429,6 +581,8 @@ export async function importMandiSource(options?: {
           unit: null,
           source: MandiSource.name,
           sourceRecordId,
+          importRunId: run.id,
+          officialVerifiedAt: isApiImport ? new Date() : null,
         },
       });
       if (!latestReportingDate || arrivalDate > latestReportingDate) latestReportingDate = arrivalDate;
@@ -438,52 +592,56 @@ export async function importMandiSource(options?: {
       throw new Error("No valid Maharashtra mandi records were available to import.");
     }
 
-    if (isApiImport) {
-      const previousLatest = await prisma.mandiPriceRecord.aggregate({
-        where: { state: "Maharashtra", source: MandiSource.name },
-        _max: { arrivalDate: true },
-      });
-      if (
-        previousLatest._max.arrivalDate &&
-        latestReportingDate < previousLatest._max.arrivalDate
-      ) {
-        throw new Error("The data.gov.in snapshot is older than the latest already imported reporting date.");
-      }
-    }
-
     const records = Array.from(stagedRecords.values());
     const sourceRecordIds = records.map((record) => record.sourceRecordId);
     const existing = await prisma.mandiPriceRecord.findMany({
       where: { source: MandiSource.name, sourceRecordId: { in: sourceRecordIds } },
-      select: { sourceRecordId: true },
+      select: {
+        sourceRecordId: true,
+        minPrice: true,
+        maxPrice: true,
+        modalPrice: true,
+      },
     });
-    const existingIds = new Set(existing.map((record) => record.sourceRecordId));
-    const imported = records.length - existingIds.size;
-    const updated = existingIds.size;
-    await prisma.$transaction(
-      records.map(({ data }) =>
-        prisma.mandiPriceRecord.upsert({
+    const existingById = new Map(existing.map((record) => [record.sourceRecordId, record]));
+    const newRecords = records.filter(({ sourceRecordId }) => !existingById.has(sourceRecordId));
+    const changedRecords: StagedMandiRecord[] = [];
+    for (const record of records) {
+      const current = existingById.get(record.sourceRecordId);
+      if (!current) continue;
+      if (mandiPricesChanged(record.data, current)) changedRecords.push(record);
+    }
+    const matched = existing.length - changedRecords.length;
+    const skipped = matched + duplicateSkipped;
+
+    await prisma.$transaction([
+      ...newRecords.map(({ data }) =>
+        prisma.mandiPriceRecord.create({ data }),
+      ),
+      ...changedRecords.map(({ data }) =>
+        prisma.mandiPriceRecord.update({
           where: {
             source_sourceRecordId: {
               source: MandiSource.name,
               sourceRecordId: data.sourceRecordId,
             },
           },
-          create: data,
-          update: {
-            minPrice: data.minPrice ?? undefined,
-            maxPrice: data.maxPrice ?? undefined,
-            modalPrice: data.modalPrice ?? undefined,
-            importedAt: new Date(),
+          data: {
+            ...(data.minPrice !== null ? { minPrice: data.minPrice } : {}),
+            ...(data.maxPrice !== null ? { maxPrice: data.maxPrice } : {}),
+            ...(data.modalPrice !== null ? { modalPrice: data.modalPrice } : {}),
           },
         }),
       ),
-    );
+    ]);
+    const imported = newRecords.length;
+    const updated = changedRecords.length;
+    const status = mandiSyncStatus(imported, updated);
 
     await prisma.mandiImportRun.update({
       where: { id: run.id },
       data: {
-        status: "SUCCESS",
+        status,
         completedAt: new Date(),
         fileChecksum: checksum,
         fileName,
@@ -491,7 +649,15 @@ export async function importMandiSource(options?: {
         recordsImported: imported,
         recordsUpdated: updated,
         recordsRejected: rejected,
+        recordsMatched: matched,
+        recordsSkipped: skipped,
         latestReportingDate,
+        sourceReportingDate,
+        maharashtraReportingDate: latestReportingDate,
+        fallbackUsed: false,
+        dataSource: "Official data.gov.in API",
+        officialLiveVerifiedAt: isApiImport ? new Date() : null,
+        officialLiveVerifiedCount: isApiImport ? records.length : 0,
       },
     });
     console.info("[Mandi] Sync completed", {
@@ -500,10 +666,84 @@ export async function importMandiSource(options?: {
       added: imported,
       updated,
       rejected,
+      matched,
       latestReportingDate: latestReportingDate.toISOString().slice(0, 10),
     });
-    return { runId: run.id, recordsRead: rows.length, imported, updated, rejected, latestReportingDate };
+    const successMessage =
+      availability === "today"
+        ? "Today's latest Maharashtra mandi prices imported successfully."
+        : availability === "yesterday"
+          ? "Today's data is unavailable. Latest available Maharashtra prices from yesterday imported."
+          : availability === "historical"
+            ? "Latest available historical Maharashtra mandi prices imported."
+            : "Mandi file import completed.";
+    return {
+      runId: run.id,
+      recordsRead: rows.length,
+      imported,
+      updated,
+      rejected,
+      matched,
+      skipped,
+      latestReportingDate,
+      status,
+      message: status === "NO_NEW_DATA"
+        ? "No newer Maharashtra mandi records or material updates were found."
+        : successMessage,
+    };
   } catch (error) {
+    if (error instanceof MandiNoNewDataError && runId !== null) {
+      const message = safeMandiErrorMessage(error);
+      const existingLatest = await prisma.mandiPriceRecord.aggregate({
+        where: { state: "Maharashtra", source: MandiSource.name },
+        _max: { arrivalDate: true },
+      });
+      const fallbackReportingDate = existingLatest._max.arrivalDate ?? error.latestReportingDate;
+      const fallbackUsed = Boolean(existingLatest._max.arrivalDate);
+      try {
+        await prisma.mandiImportRun.update({
+          where: { id: runId },
+          data: {
+            status: "NO_NEW_DATA",
+            completedAt: new Date(),
+            recordsRead: error.recordsRead,
+            recordsImported: 0,
+            recordsUpdated: 0,
+            recordsRejected: 0,
+            latestReportingDate: fallbackReportingDate,
+            sourceReportingDate: error.sourceReportingDate,
+            maharashtraReportingDate: fallbackReportingDate,
+            fallbackUsed,
+            dataSource: fallbackUsed ? "Existing PostgreSQL records" : "No records available",
+            errorMessage: null,
+          },
+        });
+      } catch (persistError) {
+        console.error("[Mandi] Failed to persist no-new-data status", {
+          runId,
+          reason: safeMandiErrorMessage(persistError),
+        });
+      }
+      console.info("[Mandi] Sync completed with no new data", {
+        runId,
+        latestReportingDate: fallbackReportingDate?.toISOString().slice(0, 10) ?? null,
+        fallbackUsed,
+      });
+      return {
+        runId,
+        recordsRead: error.recordsRead,
+        imported: 0,
+        updated: 0,
+        rejected: 0,
+        matched: 0,
+        skipped: 0,
+        latestReportingDate: fallbackReportingDate,
+        status: "NO_NEW_DATA",
+        message: fallbackUsed
+          ? "No newer Maharashtra data available. Existing PostgreSQL prices retained."
+          : "No Maharashtra mandi records are available from the source or database.",
+      };
+    }
     const message = safeMandiErrorMessage(error);
     console.error("[Mandi] Sync failed", { runId, reason: message });
     if (runId !== null) {
