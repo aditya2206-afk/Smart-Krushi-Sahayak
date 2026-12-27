@@ -18,6 +18,24 @@ export interface VoiceAdvisory {
   duration: string;
 }
 
+export interface VoiceAdvisoryNotice {
+  level: "success" | "error" | "warning" | "info";
+  message: string;
+}
+
+function notifyVoiceAdvisory(
+  notice: VoiceAdvisoryNotice,
+  onNotification?: (notice: VoiceAdvisoryNotice | null) => void,
+) {
+  if (onNotification) {
+    onNotification(notice);
+    return;
+  }
+  if (notice.level === "success") toast.success(notice.message);
+  else if (notice.level === "error") toast.error(notice.message);
+  else toast.info(notice.message);
+}
+
 const fmt = (s: number) =>
   `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 
@@ -40,10 +58,12 @@ export function VoiceAdvisoryRecorder({
   value,
   onChange,
   onAssetAdded,
+  onNotification,
 }: {
   value: VoiceAdvisory | null;
   onChange: (v: VoiceAdvisory | null) => void;
   onAssetAdded?: (assetId: number) => void;
+  onNotification?: (notice: VoiceAdvisoryNotice | null) => void;
 }) {
   const [enabled, setEnabled] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -75,6 +95,7 @@ export function VoiceAdvisoryRecorder({
   const pushLevel = (v: number) => setLevels((l) => [...l.slice(1), v]);
 
   const start = async () => {
+    onNotification?.(null);
     setSecs(0);
     startedAt.current = Date.now();
     chunks.current = [];
@@ -111,7 +132,10 @@ export function VoiceAdvisoryRecorder({
         const blob = new Blob(chunks.current, { type: mr.mimeType || "audio/webm" });
         const maxBytes = maxSizeForMediaType("AUDIO");
         if (blob.size > maxBytes) {
-          toast.error(t("Recording too large. Maximum size is 15MB."));
+          notifyVoiceAdvisory(
+            { level: "error", message: t("Recording too large. Maximum size is 15MB.") },
+            onNotification,
+          );
           cleanup();
           return;
         }
@@ -129,25 +153,47 @@ export function VoiceAdvisoryRecorder({
             duration: fmt(Math.max(1, Math.round((Date.now() - startedAt.current) / 1000))),
           });
           onAssetAdded?.(asset.id);
-          toast.success(t("Voice advisory recorded"));
+          notifyVoiceAdvisory(
+            { level: "success", message: t("Voice advisory recorded") },
+            onNotification,
+          );
         } catch (err) {
-          toast.error(
-            err instanceof Error
-              ? t(err.message)
-              : t("Failed to upload voice recording. Please try again."),
+          notifyVoiceAdvisory(
+            {
+              level: "error",
+              message:
+                err instanceof Error
+                  ? t(err.message)
+                  : t("Failed to upload voice recording. Please try again."),
+            },
+            onNotification,
           );
         } finally {
           cleanup();
         }
       };
       mr.start();
-    } catch {
-      // No microphone permission in this environment — animate a demo waveform.
+    } catch (err) {
       raf.current = requestAnimationFrame(function loop() {
         pushLevel(0.15 + Math.random() * 0.7);
         raf.current = requestAnimationFrame(loop);
       });
-      toast.info(t("Microphone unavailable — recording a demo advisory"));
+      const permissionDenied =
+        err instanceof DOMException &&
+        (err.name === "NotAllowedError" || err.name === "SecurityError");
+      if (onNotification) {
+        onNotification({
+          level: permissionDenied ? "error" : "warning",
+          message: permissionDenied
+            ? t("Microphone permission was denied. Allow microphone access to record.")
+            : t("Microphone unavailable — recording a demo advisory"),
+        });
+      } else {
+        notifyVoiceAdvisory({
+          level: "info",
+          message: t("Microphone unavailable — recording a demo advisory"),
+        });
+      }
     }
   };
 
@@ -158,7 +204,10 @@ export function VoiceAdvisoryRecorder({
       recorder.current.stop();
     } else {
       onChange({ url: "", duration: fmt(secondsRecorded) });
-      toast.success(t("Voice advisory recorded"));
+      notifyVoiceAdvisory(
+        { level: "success", message: t("Voice advisory recorded") },
+        onNotification,
+      );
     }
     cleanup();
   };
@@ -169,6 +218,7 @@ export function VoiceAdvisoryRecorder({
     setSecs(0);
     setLevels(Array(48).fill(0.1));
     onChange(null);
+    onNotification?.(null);
   };
 
   return (
@@ -232,7 +282,13 @@ export function VoiceAdvisoryRecorder({
               </Button>
             )}
           </div>
-          {value && !recording && <VoiceAdvisoryPlayer advisory={value} label={t("Preview")} />}
+          {value && !recording && (
+            <VoiceAdvisoryPlayer
+              advisory={value}
+              label={t("Preview")}
+              onNotification={onNotification}
+            />
+          )}
         </div>
       )}
     </div>
@@ -243,9 +299,11 @@ export function VoiceAdvisoryRecorder({
 export function VoiceAdvisoryPlayer({
   advisory,
   label,
+  onNotification,
 }: {
   advisory: VoiceAdvisory;
   label?: string;
+  onNotification?: (notice: VoiceAdvisoryNotice | null) => void;
 }) {
   const [playing, setPlaying] = useState(false);
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -259,7 +317,10 @@ export function VoiceAdvisoryPlayer({
 
   const toggle = () => {
     if (!advisory.url) {
-      toast.info(t("Playing voice advisory (demo clip)"));
+      notifyVoiceAdvisory(
+        { level: "info", message: t("Playing voice advisory (demo clip)") },
+        onNotification,
+      );
       setPlaying((p) => !p);
       return;
     }
@@ -271,7 +332,12 @@ export function VoiceAdvisoryPlayer({
       audio.current.pause();
       setPlaying(false);
     } else {
-      void audio.current.play().catch(() => toast.error(t("Unable to play this clip")));
+      void audio.current.play().catch(() =>
+        notifyVoiceAdvisory(
+          { level: "error", message: t("Unable to play this clip") },
+          onNotification,
+        ),
+      );
       setPlaying(true);
     }
   };
@@ -321,7 +387,12 @@ export function VoiceAdvisoryPlayer({
           variant="ghost"
           className="size-9"
           aria-label={t("Download voice advisory")}
-          onClick={() => toast.info(t("Demo clip — download available for real recordings"))}
+          onClick={() =>
+            notifyVoiceAdvisory(
+              { level: "info", message: t("Demo clip — download available for real recordings") },
+              onNotification,
+            )
+          }
         >
           <Download className="size-4" />
         </Button>

@@ -1,6 +1,14 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { CheckCircle2, Info, Scan, Upload, X, ImagePlus } from "lucide-react";
+import {
+  CheckCircle2,
+  Info,
+  LoaderCircle,
+  Scan,
+  Upload,
+  X,
+  ImagePlus,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -28,12 +36,23 @@ import {
   acceptForMediaType,
   maxSizeForMediaType,
 } from "@/lib/skl/media";
-import { VoiceAdvisoryRecorder } from "@/components/skl/VoiceAdvisory";
+import {
+  VoiceAdvisoryRecorder,
+  type VoiceAdvisoryNotice,
+} from "@/components/skl/VoiceAdvisory";
 import { formatT, t } from "@/lib/skl/i18n";
 
 interface UploadedImage {
   url: string;
   assetId: number;
+}
+
+interface PendingImageUpload {
+  id: number;
+  file: File;
+  previewUrl: string;
+  status: "queued" | "uploading" | "failed";
+  progress: number;
 }
 
 interface UploadedAudio {
@@ -46,61 +65,114 @@ interface UploadedAudio {
 export function ImageUploader({
   images,
   setImages,
+  onUploadingChange,
 }: {
   images: UploadedImage[];
-  setImages: (i: UploadedImage[]) => void;
+  setImages: Dispatch<SetStateAction<UploadedImage[]>>;
+  onUploadingChange?: (uploading: boolean) => void;
 }) {
   const [preview, setPreview] = useState<string | null>(null);
-  const [uploading, setUploading] = useState<File | null>(null);
-  const [progress, setProgress] = useState(0);
+  const [pendingUploads, setPendingUploads] = useState<PendingImageUpload[]>([]);
+  const [fileError, setFileError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const pendingUploadsRef = useRef<PendingImageUpload[]>([]);
+  const nextUploadId = useRef(0);
+
+  const updatePendingUploads = (
+    update: (current: PendingImageUpload[]) => PendingImageUpload[],
+  ) => {
+    const next = update(pendingUploadsRef.current);
+    pendingUploadsRef.current = next;
+    setPendingUploads(next);
+    onUploadingChange?.(next.some(({ status }) => status !== "failed"));
+  };
+
+  const uploadImage = async (upload: PendingImageUpload) => {
+    const current = pendingUploadsRef.current.find(({ id }) => id === upload.id);
+    if (!current || current.status === "uploading") return;
+
+    updatePendingUploads((pending) =>
+      pending.map((item) =>
+        item.id === upload.id ? { ...item, status: "uploading", progress: 0 } : item,
+      ),
+    );
+    try {
+      const asset = await uploadMediaFile({
+        file: upload.file,
+        mediaType: "IMAGE",
+        purpose: "crop-images",
+        onProgress: (progress) =>
+          updatePendingUploads((pending) =>
+            pending.map((item) =>
+              item.id === upload.id ? { ...item, progress } : item,
+            ),
+          ),
+      });
+      setImages((currentImages) => [
+        ...currentImages,
+        { url: asset.secureUrl, assetId: asset.id },
+      ]);
+      updatePendingUploads((pending) => pending.filter(({ id }) => id !== upload.id));
+      URL.revokeObjectURL(upload.previewUrl);
+    } catch {
+      updatePendingUploads((pending) =>
+        pending.map((item) =>
+          item.id === upload.id ? { ...item, status: "failed", progress: 0 } : item,
+        ),
+      );
+    }
+  };
 
   const handleFiles = async (selected: FileList | null) => {
     if (!selected || selected.length === 0) return;
-    if (images.length >= 4) {
-      toast.error(formatT("You can upload up to {count} images", { count: 4 }));
-      return;
-    }
-    const file = selected[0];
-    if (!file) return;
+    const selectedFiles = Array.from(selected);
+    if (fileInput.current) fileInput.current.value = "";
+    const availableSlots = Math.max(
+      0,
+      4 - images.length - pendingUploadsRef.current.length,
+    );
+    const errors: string[] = [];
+    const uploads: PendingImageUpload[] = [];
     const maxBytes = maxSizeForMediaType("IMAGE");
-    if (file.size > maxBytes) {
-      toast.error(t("Image too large. Maximum size is 5MB."));
-      return;
-    }
-    const mime = file.type.toLowerCase();
-    if (!mime.startsWith("image/")) {
-      toast.error(t("Only image files (JPG, JPEG, PNG, WEBP) are allowed."));
-      return;
-    }
-    setUploading(file);
-    setProgress(0);
-    try {
-      const asset = await uploadMediaFile({
+
+    for (const file of selectedFiles) {
+      if (file.size > maxBytes) {
+        errors.push(t("Image too large. Maximum size is 5MB."));
+        continue;
+      }
+      if (!file.type.toLowerCase().startsWith("image/")) {
+        errors.push(t("Only image files (JPG, JPEG, PNG, WEBP) are allowed."));
+        continue;
+      }
+      if (uploads.length >= availableSlots) {
+        errors.push(formatT("You can upload up to {count} images", { count: 4 }));
+        continue;
+      }
+      uploads.push({
+        id: nextUploadId.current++,
         file,
-        mediaType: "IMAGE",
-        purpose: "crop-images",
-        onProgress: (p) => setProgress(p),
+        previewUrl: URL.createObjectURL(file),
+        status: "queued",
+        progress: 0,
       });
-      setImages([...images, { url: asset.secureUrl, assetId: asset.id }]);
-      toast.success(t("Image uploaded"));
-    } catch (err) {
-      toast.error(
-        err instanceof Error
-          ? t(err.message)
-          : t("Failed to upload image. Please try again."),
-      );
-    } finally {
-      setUploading(null);
-      setProgress(0);
-      if (fileInput.current) fileInput.current.value = "";
+    }
+    setFileError(errors.length > 0 ? [...new Set(errors)].join(" ") : null);
+    if (uploads.length === 0) return;
+
+    updatePendingUploads((pending) => [...pending, ...uploads]);
+    for (const upload of uploads) {
+      await uploadImage(upload);
     }
   };
   const pickFile = () => {
     if (fileInput.current) fileInput.current.click();
   };
   const removeImage = (index: number) => {
-    setImages(images.filter((_, i) => i !== index));
+    setImages((currentImages) => currentImages.filter((_, i) => i !== index));
+  };
+  const removePendingUpload = (upload: PendingImageUpload) => {
+    updatePendingUploads((pending) => pending.filter(({ id }) => id !== upload.id));
+    URL.revokeObjectURL(upload.previewUrl);
   };
   return (
     <div>
@@ -108,6 +180,7 @@ export function ImageUploader({
         ref={fileInput}
         type="file"
         accept={acceptForMediaType("IMAGE")}
+        multiple
         className="hidden"
         onChange={(e) => handleFiles(e.target.files)}
       />
@@ -127,23 +200,22 @@ export function ImageUploader({
         <p className="text-xs text-muted-foreground">
           {t("Upload clear close-up images of affected leaves, fruits or plants.")}
         </p>
-        {uploading && (
-          <>
-            <div className="mt-3 w-full bg-muted/20 rounded-full h-2">
-              <div
-                className="bg-primary h-full rounded-full transition-all"
-                style={{ width: `${progress}%` }}
-              />
-            </div>
-            <p className="mt-1 text-xs text-muted-foreground">{t("\r\n              Uploading ")}{uploading.name} — {progress}%
-            </p>
-          </>
-        )}
       </div>
+      {fileError && (
+        <p className="mt-3 text-sm text-destructive" role="alert">
+          {fileError}
+        </p>
+      )}
       {images.length > 0 && (
+        <p className="mt-3 flex items-center gap-1.5 text-sm font-medium text-green-700" role="status">
+          <CheckCircle2 className="size-4 shrink-0" />
+          {t("Image uploaded successfully!")}
+        </p>
+      )}
+      {(images.length > 0 || pendingUploads.length > 0) && (
         <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {images.map((img, i) => (
-            <div key={i} className="group relative overflow-hidden rounded-xl border">
+            <div key={img.assetId} className="group relative overflow-hidden rounded-xl border bg-card">
               <img
                 src={img.url}
                 alt={formatT("crop upload {index}", { index: i + 1 })}
@@ -160,9 +232,62 @@ export function ImageUploader({
               >
                 <X className="size-3.5" />
               </button>
+              <p className="flex items-center justify-center gap-1 px-1 py-2 text-center text-xs font-medium text-green-700">
+                <CheckCircle2 className="size-3.5 shrink-0" />
+                {t("Uploaded successfully")}
+              </p>
             </div>
           ))}
-          {images.length < 4 && (
+          {pendingUploads.map((upload) => (
+            <div key={upload.id} className="relative overflow-hidden rounded-xl border bg-card">
+              <img
+                src={upload.previewUrl}
+                alt={upload.file.name}
+                className="h-24 w-full object-cover"
+              />
+              {upload.status === "failed" && (
+                <button
+                  onClick={() => removePendingUpload(upload)}
+                  aria-label={t("Remove image")}
+                  className="absolute top-1 right-1 grid size-6 place-items-center rounded-full bg-background/90 text-destructive"
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
+              <div className="min-h-16 px-2 py-2 text-center text-xs">
+                {upload.status === "failed" ? (
+                  <div className="space-y-2">
+                    <p className="text-destructive" role="alert">
+                      {t("Image upload failed. Please try again.")}
+                    </p>
+                    <Button size="sm" variant="outline" onClick={() => uploadImage(upload)}>
+                      {t("Retry upload")}
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5 text-muted-foreground" role="status">
+                    <p className="flex items-center justify-center gap-1.5">
+                      {upload.status === "uploading" && (
+                        <LoaderCircle className="size-3.5 animate-spin" />
+                      )}
+                      {upload.status === "uploading"
+                        ? t("Uploading image...")
+                        : t("Waiting to upload...")}
+                    </p>
+                    {upload.status === "uploading" && (
+                      <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                        <div
+                          className="h-full rounded-full bg-primary transition-all"
+                          style={{ width: `${upload.progress}%` }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+          {images.length + pendingUploads.length < 4 && (
             <button
               onClick={pickFile}
               className="flex h-24 flex-col items-center justify-center rounded-xl border border-dashed text-xs text-muted-foreground hover:bg-muted"
@@ -182,27 +307,52 @@ export function ImageUploader({
 }
 
 /** Ask an Expert form — reused by the combined Crop Help page and the standalone page. */
-export function AskQuestionForm() {
+export function AskQuestionForm({
+  inlineNotifications = false,
+}: {
+  inlineNotifications?: boolean;
+} = {}) {
   const navigate = useNavigate();
   const [crop, setCrop] = useState("Soybean");
   const [category, setCategory] = useState("Crop Disease");
   const [priority, setPriority] = useState<BackendQueryPriority>("MEDIUM");
   const [title, setTitle] = useState("");
   const [desc, setDesc] = useState("");
+  const [titleError, setTitleError] = useState<string | null>(null);
+  const [descError, setDescError] = useState<string | null>(null);
   const [images, setImages] = useState<UploadedImage[]>([]);
+  const [uploadingImages, setUploadingImages] = useState(false);
   const [audio, setAudio] = useState<UploadedAudio | null>(null);
   const [done, setDone] = useState<number | null>(null);
+  const [voiceNotice, setVoiceNotice] = useState<VoiceAdvisoryNotice | null>(null);
+  const [submitNotice, setSubmitNotice] = useState<{
+    level: "success" | "error";
+    message: string;
+  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const submit = async () => {
-    if (title.trim().length < 5) {
-      toast.error(t("Please enter a problem title (min 5 characters)"));
+    const invalidTitle = title.trim().length < 5;
+    const invalidDesc = desc.trim().length < 10;
+    if (inlineNotifications) {
+      setTitleError(invalidTitle ? t("Please enter a problem title (min 5 characters)") : null);
+      setDescError(invalidDesc ? t("Please describe the problem in at least 10 characters") : null);
+      setSubmitNotice(null);
+      setDone(null);
+    }
+    if (invalidTitle || invalidDesc) {
+      if (!inlineNotifications) {
+        toast.error(
+          t(
+            invalidTitle
+              ? "Please enter a problem title (min 5 characters)"
+              : "Please describe the problem in at least 10 characters",
+          ),
+        );
+      }
       return;
     }
-    if (desc.trim().length < 10) {
-      toast.error(t("Please describe the problem in at least 10 characters"));
-      return;
-    }
+
     setSubmitting(true);
     try {
       const mediaAssetIds = [
@@ -219,9 +369,18 @@ export function AskQuestionForm() {
         mediaAssetIds,
       });
       setDone(created.id);
-      toast.success(t("Query submitted successfully"));
+      if (inlineNotifications) {
+        setSubmitNotice({ level: "success", message: t("Query submitted successfully") });
+      } else {
+        toast.success(t("Query submitted successfully"));
+      }
     } catch (err) {
-      toast.error(t(err instanceof Error ? err.message : "Failed to submit query."));
+      const message = t(err instanceof Error ? err.message : "Failed to submit query.");
+      if (inlineNotifications) {
+        setSubmitNotice({ level: "error", message });
+      } else {
+        toast.error(message);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -282,10 +441,20 @@ export function AskQuestionForm() {
                   id="qtitle"
                   value={title}
                   maxLength={200}
-                  onChange={(e) => setTitle(e.target.value)}
+                  aria-invalid={inlineNotifications && Boolean(titleError)}
+                  aria-describedby={inlineNotifications && titleError ? "qtitle-error" : undefined}
+                  onChange={(e) => {
+                    setTitle(e.target.value);
+                    setTitleError(null);
+                  }}
                   className="mt-1.5"
                   placeholder={t("Leaves are turning yellow")}
                 />
+                {inlineNotifications && titleError && (
+                  <p id="qtitle-error" className="mt-1 text-sm text-destructive" role="alert">
+                    {titleError}
+                  </p>
+                )}
               </div>
               <div className="sm:col-span-2">
                 <Label htmlFor="qdesc">{t("Describe Your Problem in Detail")}</Label>
@@ -294,7 +463,12 @@ export function AskQuestionForm() {
                   value={desc}
                   maxLength={5000}
                   rows={6}
-                  onChange={(e) => setDesc(e.target.value)}
+                  aria-invalid={inlineNotifications && Boolean(descError)}
+                  aria-describedby={inlineNotifications && descError ? "qdesc-error" : undefined}
+                  onChange={(e) => {
+                    setDesc(e.target.value);
+                    setDescError(null);
+                  }}
                   className="mt-1.5"
                   placeholder={t(
                     "Describe symptoms, when they started, area affected, recent weather, pesticide/fertilizer usage, etc.",
@@ -302,20 +476,31 @@ export function AskQuestionForm() {
                 />
                 <p className="mt-1 text-right text-xs text-muted-foreground">
                   {desc.length}{t("/5000 characters\r\n                ")}</p>
+                {inlineNotifications && descError && (
+                  <p id="qdesc-error" className="mt-1 text-sm text-destructive" role="alert">
+                    {descError}
+                  </p>
+                )}
               </div>
             </div>
           </SectionCard>
 
           <SectionCard title={t("Crop Images")} desc={t("Upload photos of affected leaves, fruits, or plants (max 4 images, 5MB each).")}>
-            <ImageUploader images={images} setImages={setImages} />
+            <ImageUploader
+              images={images}
+              setImages={setImages}
+              onUploadingChange={setUploadingImages}
+            />
           </SectionCard>
 
           <SectionCard title={t("Voice Query")} desc={t("Record or upload an audio description of your problem (max 15MB).")}>
             <VoiceAdvisoryRecorder
               value={audio ? { url: audio.url, duration: audio.duration } : null}
+              onNotification={inlineNotifications ? setVoiceNotice : undefined}
               onChange={(v) => {
                 if (!v) {
                   setAudio(null);
+                  setVoiceNotice(null);
                   return;
                 }
                 setAudio((prev) => ({ ...prev, url: v.url, duration: v.duration }));
@@ -324,6 +509,22 @@ export function AskQuestionForm() {
                 setAudio((prev) => (prev ? { ...prev, assetId } : null));
               }}
             />
+            {inlineNotifications && voiceNotice && (
+              <p
+                className={`mt-2 text-sm ${
+                  voiceNotice.level === "success"
+                    ? "text-green-700"
+                    : voiceNotice.level === "error"
+                      ? "text-destructive"
+                      : voiceNotice.level === "warning"
+                        ? "text-amber-700"
+                        : "text-muted-foreground"
+                }`}
+                role={voiceNotice.level === "error" ? "alert" : "status"}
+              >
+                {voiceNotice.message}
+              </p>
+            )}
           </SectionCard>
         </div>
 
@@ -362,9 +563,55 @@ export function AskQuestionForm() {
             </Card>
           )}
 
-          <Button size="lg" className="h-12 w-full text-base" onClick={submit} disabled={submitting}>
-            {submitting ? t("Submitting...") : t("Submit Question")}
+          <Button size="lg" className="h-12 w-full text-base" onClick={submit} disabled={submitting || uploadingImages}>
+            {submitting ? t("Submitting...") : uploadingImages ? t("Uploading image...") : t("Submit Question")}
           </Button>
+          {inlineNotifications && submitNotice && (
+            <div
+              className={`rounded-lg border px-3 py-2 text-sm ${
+                submitNotice.level === "success"
+                  ? "border-green-700/20 bg-green-700/5 text-green-700"
+                  : "border-destructive/20 bg-destructive/5 text-destructive"
+              }`}
+              role={submitNotice.level === "error" ? "alert" : "status"}
+            >
+              <p>{submitNotice.message}</p>
+              {done !== null && (
+                <div className="mt-2 space-y-2">
+                  <p className="font-medium">
+                    {t("Query ID")}: #{done}
+                  </p>
+                  <Badge
+                    variant="outline"
+                    className="rounded-full border-warning/40 bg-warning/10 text-warning"
+                  >
+                    {t("Status: Pending Expert Review")}
+                  </Badge>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <Button
+                      size="sm"
+                      className="flex-1"
+                      onClick={() =>
+                        navigate({ to: "/app/$", params: { _splat: "farmer/questions" } })
+                      }
+                    >
+                      {t("View Question")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="flex-1"
+                      onClick={() =>
+                        navigate({ to: "/app/$", params: { _splat: "farmer/dashboard" } })
+                      }
+                    >
+                      {t("Back to Dashboard")}
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           <SectionCard title={t("Tips for a faster reply")}>
             <ul className="space-y-2 text-sm text-muted-foreground">
@@ -376,8 +623,7 @@ export function AskQuestionForm() {
           </SectionCard>
         </div>
       </div>
-
-      <Dialog open={done !== null} onOpenChange={() => setDone(null)}>
+      <Dialog open={!inlineNotifications && done !== null} onOpenChange={() => setDone(null)}>
         <DialogContent className="text-center sm:max-w-md">
           <CheckCircle2 className="mx-auto size-14 text-primary" />
           <h2 className="text-xl font-bold">{t("Question Submitted Successfully")}</h2>
@@ -428,19 +674,31 @@ export function AskQuestionPage() {
 }
 
 /** Diagnose Crop form — reused by the combined Crop Help page and the standalone page. */
-export function DiagnoseForm({ onAskExpert }: { onAskExpert: () => void }) {
+export function DiagnoseForm({
+  onAskExpert,
+  inlineNotifications = false,
+}: {
+  onAskExpert: () => void;
+  inlineNotifications?: boolean;
+}) {
   const [images, setImages] = useState<UploadedImage[]>([]);
   const [crop, setCrop] = useState("Soybean");
   const [stage, setStage] = useState("Vegetative");
   const [symptoms, setSymptoms] = useState("");
   const [result, setResult] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [imageError, setImageError] = useState<string | null>(null);
 
   const run = async () => {
     if (images.length === 0) {
-      toast.error(t("Please upload at least one crop image."));
+      if (inlineNotifications) {
+        setImageError(t("Please upload at least one crop image."));
+      } else {
+        toast.error(t("Please upload at least one crop image."));
+      }
       return;
     }
+    setImageError(null);
     setLoading(true);
     setResult(false);
     // Simulate preliminary image analysis
@@ -460,7 +718,18 @@ export function DiagnoseForm({ onAskExpert }: { onAskExpert: () => void }) {
     <>
       <div className="grid gap-4 lg:grid-cols-2">
         <SectionCard title={t("Upload Crop Image")}>
-          <ImageUploader images={images} setImages={setImages} />
+          <ImageUploader
+            images={images}
+            setImages={(nextImages) => {
+              setImages(nextImages);
+              setImageError(null);
+            }}
+          />
+          {inlineNotifications && imageError && (
+            <p className="mt-2 text-sm text-destructive" role="alert">
+              {imageError}
+            </p>
+          )}
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <div>
               <Label>{t("Crop")}</Label>
