@@ -46,11 +46,11 @@ export function CropHelpPage({ initialTab = "ask" }: { initialTab?: CropHelpTab 
         </Card>
 
         <TabsContent value="ask" className="mt-4">
-          <AskQuestionForm />
+          <AskQuestionForm inlineNotifications />
         </TabsContent>
 
         <TabsContent value="diagnose" className="mt-4">
-          <DiagnoseForm onAskExpert={() => setTab("ask")} />
+          <DiagnoseForm inlineNotifications onAskExpert={() => setTab("ask")} />
         </TabsContent>
       </Tabs>
     </>
