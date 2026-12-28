@@ -249,6 +249,15 @@ export async function registerRequest(input: {
   email: string;
   password: string;
   role: string;
+  farmerProfile?: {
+    phone: string;
+    village: string;
+    district: string;
+    state: string;
+    preferredLanguage: string;
+    farmSize: string;
+    mainCrops: string[];
+  };
 }): Promise<SafeAuthUser> {
   const res = await fetch(`${API_BASE_URL}/api/auth/register`, {
     method: "POST",
@@ -258,6 +267,7 @@ export async function registerRequest(input: {
       email: input.email.trim(),
       password: input.password,
       role: input.role.trim().toUpperCase(),
+      ...(input.farmerProfile ? { farmerProfile: input.farmerProfile } : {}),
     }),
   });
   if (!res.ok) {

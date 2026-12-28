@@ -19,6 +19,11 @@ import {
 import { GoogleSignInButton } from "@/components/GoogleSignInButton";
 import { useStore } from "@/lib/skl/store";
 import { formatT, t } from "@/lib/skl/i18n";
+import {
+  districtsForState,
+  PREFERRED_LANGUAGES,
+  STATES_AND_UTS,
+} from "@/lib/skl/farmerLocations";
 
 export const Route = createFileRoute("/register")({
   head: () => ({
@@ -170,6 +175,15 @@ function AuthRegisterForm({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [step, setStep] = useState(1);
+  const [phone, setPhone] = useState("");
+  const [village, setVillage] = useState("");
+  const [district, setDistrict] = useState("");
+  const [state, setState] = useState("");
+  const [preferredLanguage, setPreferredLanguage] = useState("");
+  const [farmSize, setFarmSize] = useState("");
+  const [farmSizeUnit, setFarmSizeUnit] = useState<"Acres" | "Hectares">("Acres");
+  const [mainCrops, setMainCrops] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [googleLoading, setGoogleLoading] = useState(false);
@@ -204,29 +218,86 @@ function AuthRegisterForm({
     }
   }, [navigate, role, setSession]);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const validateAccount = (): boolean => {
     if (!name.trim()) {
       setError("Please enter your full name.");
-      return;
+      return false;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setError("Please enter a valid email address.");
-      return;
+      return false;
     }
     if (password.length < 8) {
       setError("Password must be at least 8 characters long.");
-      return;
+      return false;
     }
     if (password !== confirm) {
       setError("Passwords do not match.");
+      return false;
+    }
+    return true;
+  };
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!validateAccount()) return;
+    if (role === "FARMER" && step === 1) {
+      setError(null);
+      setStep(2);
       return;
+    }
+    const crops = mainCrops.split(",").map((crop) => crop.trim()).filter(Boolean);
+    if (role === "FARMER") {
+      if (!/^[6-9]\d{9}$/.test(phone.trim())) {
+        setError("Enter a valid 10-digit mobile number.");
+        return;
+      }
+      if (!village.trim() || !district.trim() || !state) {
+        setError("Please complete your village, district, and state.");
+        return;
+      }
+      if (!preferredLanguage) {
+        setError("Please select your preferred language.");
+        return;
+      }
+      const size = Number(farmSize);
+      if (
+        !Number.isFinite(size) ||
+        size <= 0 ||
+        size > 100000 ||
+        !/^\d+(?:\.\d{1,2})?$/.test(farmSize)
+      ) {
+        setError("Enter a farm size greater than zero and no more than 100,000.");
+        return;
+      }
+      if (crops.length === 0 || crops.length > 30 || crops.some((crop) => crop.length > 60)) {
+        setError("Enter between 1 and 30 main crops, with each crop no longer than 60 characters.");
+        return;
+      }
     }
     if (loading) return;
     setLoading(true);
     setError(null);
     try {
-      const user = await registerRequest({ name, email, password, role });
+      const user = await registerRequest({
+        name,
+        email,
+        password,
+        role,
+        ...(role === "FARMER"
+          ? {
+              farmerProfile: {
+                phone: phone.trim(),
+                village: village.trim(),
+                district: district.trim(),
+                state,
+                preferredLanguage,
+                farmSize: `${Number(farmSize)} ${farmSizeUnit}`,
+                mainCrops: crops,
+              },
+            }
+          : {}),
+      });
       toast.success(t("Registration successful"));
       onDone(`Account created for ${user.email} as ${user.role}. Please login.`);
       navigate({ to: "/login" });
@@ -245,29 +316,107 @@ function AuthRegisterForm({
           {role}
         </Badge>
       </div>
-      <p className="mt-1 text-sm text-muted-foreground">{t("\r\n        Admin accounts cannot be registered publicly.\r\n      ")}</p>
+      {role === "FARMER" ? (
+        <div className="mt-5">
+          <div className="flex items-center gap-3 text-sm">
+            {[1, 2].map((stepNumber) => (
+              <div key={stepNumber} className="flex items-center gap-2">
+                <span className={`grid size-7 place-items-center rounded-full text-xs font-semibold ${step === stepNumber ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
+                  {stepNumber}
+                </span>
+                <span className={step === stepNumber ? "font-medium" : "text-muted-foreground"}>
+                  {stepNumber === 1 ? t("Account Information") : t("Farmer Information")}
+                </span>
+              </div>
+            ))}
+          </div>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {step === 1 ? t("Create your account to continue.") : t("Add your contact, location, and farm details.")}
+          </p>
+        </div>
+      ) : (
+        <p className="mt-1 text-sm text-muted-foreground">{t("Admin accounts cannot be registered publicly.")}</p>
+      )}
       <form className="mt-6 grid gap-4 sm:grid-cols-2" onSubmit={submit}>
-        <Field label={t("Full Name")}>
-          <Input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
-        </Field>
-        <Field label={t("Email")}>
-          <Input type="email" required maxLength={255} value={email} onChange={(e) => setEmail(e.target.value)} />
-        </Field>
-        <Field label={t("Password")}>
-          <Input type="password" required minLength={8} maxLength={64} value={password} onChange={(e) => setPassword(e.target.value)} />
-        </Field>
-        <Field label={t("Confirm Password")}>
-          <Input type="password" required minLength={8} maxLength={64} value={confirm} onChange={(e) => setConfirm(e.target.value)} />
-        </Field>
+        {role === "FARMER" && step === 2 ? (
+          <>
+            <Field label={t("Mobile Number")}>
+              <Input type="tel" inputMode="numeric" autoComplete="tel-national" required maxLength={10} pattern="[6-9][0-9]{9}" placeholder="10-digit mobile number" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} />
+            </Field>
+            <Field label={t("State")}>
+              <select required value={state} onChange={(e) => { setState(e.target.value); setDistrict(""); }} className="h-10 w-full rounded-md border bg-background px-3 text-sm">
+                <option value="">{t("Select state or union territory")}</option>
+                {STATES_AND_UTS.map((item) => <option key={item} value={item}>{item}</option>)}
+              </select>
+            </Field>
+            <Field label={t("District")}>
+              {state === "Maharashtra" ? (
+                <select required value={district} onChange={(e) => setDistrict(e.target.value)} className="h-10 w-full rounded-md border bg-background px-3 text-sm">
+                  <option value="">{t("Select district")}</option>
+                  {districtsForState(state).map((item) => <option key={item} value={item}>{item}</option>)}
+                </select>
+              ) : (
+                <Input required maxLength={120} placeholder={t("Enter district")} value={district} onChange={(e) => setDistrict(e.target.value)} />
+              )}
+            </Field>
+            <Field label={t("Village")}>
+              <Input required maxLength={120} autoComplete="address-level3" placeholder={t("Enter village")} value={village} onChange={(e) => setVillage(e.target.value)} />
+            </Field>
+            <Field label={t("Preferred Language")}>
+              <select required value={preferredLanguage} onChange={(e) => setPreferredLanguage(e.target.value)} className="h-10 w-full rounded-md border bg-background px-3 text-sm">
+                <option value="">{t("Select language")}</option>
+                {PREFERRED_LANGUAGES.map((item) => <option key={item} value={item}>{t(item)}</option>)}
+              </select>
+            </Field>
+            <div className="grid grid-cols-[1fr_125px] gap-3">
+              <Field label={t("Farm Size")}>
+                <Input type="number" required min="0.01" max="100000" step="0.01" value={farmSize} onChange={(e) => setFarmSize(e.target.value)} />
+              </Field>
+              <Field label={t("Unit")}>
+                <select value={farmSizeUnit} onChange={(e) => setFarmSizeUnit(e.target.value as "Acres" | "Hectares")} className="h-10 w-full rounded-md border bg-background px-3 text-sm">
+                  <option value="Acres">{t("Acres")}</option>
+                  <option value="Hectares">{t("Hectares")}</option>
+                </select>
+              </Field>
+            </div>
+            <Field label={t("Main Crops")}>
+              <Input required maxLength={600} placeholder={t("e.g. Cotton, Soybean, Tur")}
+                value={mainCrops} onChange={(e) => setMainCrops(e.target.value)} />
+              <p className="mt-1 text-xs text-muted-foreground">{t("Enter multiple crops separated by commas.")}</p>
+            </Field>
+          </>
+        ) : (
+          <>
+            <Field label={t("Full Name")}>
+              <Input required maxLength={100} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
+            </Field>
+            <Field label={t("Email")}>
+              <Input type="email" autoComplete="email" required maxLength={255} value={email} onChange={(e) => setEmail(e.target.value)} />
+            </Field>
+            <Field label={t("Password")}>
+              <Input type="password" autoComplete="new-password" required minLength={8} maxLength={64} value={password} onChange={(e) => setPassword(e.target.value)} />
+            </Field>
+            <Field label={t("Confirm Password")}>
+              <Input type="password" autoComplete="new-password" required minLength={8} maxLength={64} value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+            </Field>
+          </>
+        )}
         {error ? (
           <p role="alert" className="text-sm font-medium text-destructive sm:col-span-2">
             {error}
           </p>
         ) : null}
-        <div className="sm:col-span-2">
+        <div className="flex flex-wrap gap-3 sm:col-span-2">
+          {role === "FARMER" && step === 2 ? (
+            <Button type="button" variant="outline" className="h-11" disabled={loading} onClick={() => { setError(null); setStep(1); }}>
+              {t("Back")}
+            </Button>
+          ) : null}
           <Button type="submit" className="h-11 w-full sm:w-auto sm:px-10" disabled={loading}>
             {loading
               ? t("Creating account...")
+              : role === "FARMER" && step === 1
+                ? t("Continue")
               : formatT("Create {role} Account", {
                   role: t(
                     role === "FARMER"
@@ -284,6 +433,7 @@ function AuthRegisterForm({
           </Button>
         </div>
       </form>
+      {role !== "FARMER" || step === 1 ? <>
       <div className="mt-6 flex items-center gap-3">
         <div className="h-px flex-1 bg-border" />
         <span className="text-xs font-medium text-muted-foreground">OR</span>
@@ -302,6 +452,7 @@ function AuthRegisterForm({
           />
         </div>
       )}
+      </> : null}
     </Card>
   );
 }

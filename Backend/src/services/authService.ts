@@ -89,6 +89,9 @@ export async function registerUser(input: RegisterInput): Promise<SafeUser> {
         email: input.email,
         password: hashedPassword,
         role: input.role,
+        ...(input.role === "FARMER" && input.farmerProfile
+          ? { farmerProfile: { create: input.farmerProfile } }
+          : {}),
       },
     });
     return toSafeUser(user, undefined);

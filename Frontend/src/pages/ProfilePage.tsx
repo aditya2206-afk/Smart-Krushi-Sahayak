@@ -20,6 +20,10 @@ import type { Role } from "@/lib/skl/data";
 import { t } from "@/lib/skl/i18n";
 import { cropsFromString, cropsToString, fetchMyProfile, str } from "@/lib/skl/profile";
 import { updateMyProfile, type ProfileResponse } from "@/lib/skl/profile";
+import {
+  districtsForState,
+  STATES_AND_UTS,
+} from "@/lib/skl/farmerLocations";
 type FieldType = "text" | "textarea" | "select" | "number";
 
 interface FieldDef {
@@ -176,7 +180,9 @@ export function ProfilePage(props: { role: Role }) {
   function onChange(key: string): ChangeHandler {
     return (e: FieldChange) => {
       const v = e.target.value;
-      setForm((f) => ({ ...f, [key]: v }));
+      setForm((f) => key === "state"
+        ? { ...f, state: v, district: "" }
+        : { ...f, [key]: v });
     };
   }
   async function onSave(): Promise<void> {
@@ -402,7 +408,7 @@ function ProfileBody(props: ProfileBodyProps) {
         </Card>
         <div className="grid gap-4 lg:col-span-2">
           <SectionCard title={t("Profile Information")} desc={t("Role-specific fields only.")}>
-            <ProfileFields defs={props.defs} form={props.form} edit={props.edit} displayEmail={props.displayEmail} onChange={props.onChange} />
+            <ProfileFields defs={props.defs} form={props.form} edit={props.edit} displayEmail={props.displayEmail} role={props.role} onChange={props.onChange} />
           </SectionCard>
           {props.role === "officer" ? <OfficerCertSummary /> : null}
         </div>
@@ -416,6 +422,7 @@ interface ProfileFieldsProps {
   form: FormState;
   edit: boolean;
   displayEmail: string;
+  role: Role;
   onChange: (key: string) => ChangeHandler;
 }
 
@@ -423,7 +430,7 @@ function ProfileFields(props: ProfileFieldsProps) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       {props.defs.map((f) => (
-        <ProfileField key={f.key} def={f} value={props.form[f.key] ?? ""} editing={props.edit} onChange={props.onChange(f.key)} />
+        <ProfileField key={f.key} def={f} value={props.form[f.key] ?? ""} state={props.form["state"] ?? ""} role={props.role} editing={props.edit} onChange={props.onChange(f.key)} />
       ))}
       <div>
         <Label className="text-xs text-muted-foreground">{t("Email (read-only)")}</Label>
@@ -436,6 +443,8 @@ function ProfileFields(props: ProfileFieldsProps) {
 interface ProfileFieldProps {
   def: FieldDef;
   value: string;
+  state: string;
+  role: Role;
   editing: boolean;
   onChange: ChangeHandler;
 }
@@ -466,6 +475,31 @@ function ProfileField(props: ProfileFieldProps) {
           {opts.map((o) => (
             <option key={o} value={o}>{o}</option>
           ))}
+        </select>
+      </div>
+    );
+  }
+  if (props.role === "farmer" && props.def.key === "state") {
+    const options = props.value && !STATES_AND_UTS.includes(props.value as (typeof STATES_AND_UTS)[number])
+      ? [props.value, ...STATES_AND_UTS]
+      : STATES_AND_UTS;
+    return (
+      <div>
+        <Label className="text-xs text-muted-foreground">{t(props.def.label)}</Label>
+        <select value={props.value} onChange={props.onChange} className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm">
+          <option value="">{t("Select state or union territory")}</option>
+          {options.map((option) => <option key={option} value={option}>{option}</option>)}
+        </select>
+      </div>
+    );
+  }
+  if (props.role === "farmer" && props.def.key === "district" && props.state === "Maharashtra") {
+    return (
+      <div>
+        <Label className="text-xs text-muted-foreground">{t(props.def.label)}</Label>
+        <select value={props.value} onChange={props.onChange} className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm">
+          <option value="">{t("Select district")}</option>
+          {districtsForState(props.state, props.value).map((option) => <option key={option} value={option}>{option}</option>)}
         </select>
       </div>
     );
