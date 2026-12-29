@@ -87,6 +87,11 @@ enum MediaType {
   AUDIO
 }
 
+enum ChatMessageType {
+  TEXT
+  IMAGE
+}
+
 model User {
   id        Int      @id @default(autoincrement())
   name      String
@@ -112,6 +117,10 @@ model User {
   mediaAssets     MediaAsset[]
   governmentSchemeSaves GovernmentSchemeSave[] @relation("GovernmentSchemeSaves")
   modifiedGovernmentSchemes GovernmentScheme[] @relation("GovernmentSchemeModifier")
+  farmerConversations ChatConversation[] @relation("FarmerConversations")
+  officerConversations ChatConversation[] @relation("OfficerConversations")
+  sentChatMessages ChatMessage[] @relation("SentChatMessages")
+  uploadedChatAttachments ChatAttachment[] @relation("UploadedChatAttachments")
 }
 
 model FarmerProfile {
@@ -330,6 +339,65 @@ model MediaAsset {
   @@index([purpose])
   @@index([createdAt])
   @@index([farmerQueryId])
+}
+
+model ChatConversation {
+  id            Int      @id @default(autoincrement())
+  farmerId      Int
+  farmer        User     @relation("FarmerConversations", fields: [farmerId], references: [id], onDelete: Cascade)
+  officerId     Int
+  officer       User     @relation("OfficerConversations", fields: [officerId], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  lastMessageAt DateTime?
+  messages      ChatMessage[]
+  attachments   ChatAttachment[]
+
+  @@unique([farmerId, officerId])
+  @@index([farmerId, lastMessageAt])
+  @@index([officerId, lastMessageAt])
+}
+
+model ChatMessage {
+  id             Int             @id @default(autoincrement())
+  conversationId Int
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       Int
+  sender         User            @relation("SentChatMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  content        String?         @db.Text
+  type           ChatMessageType @default(TEXT)
+  isRead         Boolean         @default(false)
+  readAt         DateTime?
+  createdAt      DateTime        @default(now())
+  clientRequestId String?        @unique
+  attachment     ChatAttachment? @relation("MessageAttachment")
+
+  @@index([conversationId, createdAt])
+  @@index([senderId])
+  @@index([conversationId, isRead])
+}
+
+model ChatAttachment {
+  id             Int              @id @default(autoincrement())
+  conversationId Int
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  uploaderId     Int
+  uploader       User             @relation("UploadedChatAttachments", fields: [uploaderId], references: [id], onDelete: Cascade)
+  messageId      Int?             @unique
+  message        ChatMessage?     @relation("MessageAttachment", fields: [messageId], references: [id], onDelete: SetNull)
+  secureUrl      String
+  publicId       String
+  resourceType   String
+  format         String
+  mimeType       String
+  originalName   String
+  bytes          Int
+  createdAt      DateTime         @default(now())
+  clientRequestId String?        @unique
+
+  @@index([conversationId])
+  @@index([uploaderId])
+  @@index([createdAt])
 }
 
 model MandiPriceRecord {

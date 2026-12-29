@@ -1,5 +1,6 @@
 import cors from "cors";
 import express, { type Request, type Response } from "express";
+import { createServer } from "node:http";
 import path from "node:path";
 import { prisma } from "./lib/prisma.js";
 import authRoutes from "./routes/authRoutes.js";
@@ -15,6 +16,8 @@ import mediaRoutes from "./routes/mediaRoutes.js";
 import weatherRoutes from "./routes/weatherRoutes.js";
 import mandiRoutes from "./routes/mandiRoutes.js";
 import governmentSchemeRoutes from "./routes/governmentSchemeRoutes.js";
+import chatRoutes from "./routes/chatRoutes.js";
+import { initChatSocket } from "./socket/chatSocket.js";
 import { startMandiScheduler } from "./services/mandiScheduler.js";
 
 const app = express();
@@ -64,6 +67,7 @@ app.use("/api/media", mediaRoutes);
 app.use("/api", weatherRoutes);
 app.use("/api", mandiRoutes);
 app.use("/api/schemes", governmentSchemeRoutes);
+app.use("/api/chat", chatRoutes);
 // Serve officer certificate files (generated filenames only, no FS paths).
 app.use("/uploads", express.static(path.resolve(process.cwd(), "uploads")));
 
@@ -102,7 +106,9 @@ app.get("/api/db-test", async (_req: Request, res: Response) => {
   }
 });
 
-const server = app.listen(PORT, () => {
+const server = createServer(app);
+initChatSocket(server);
+server.listen(PORT, () => {
   console.log(`Smart Krushi Sahayak backend running on port ${PORT}`);
   startMandiScheduler();
 });
