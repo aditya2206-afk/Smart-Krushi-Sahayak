@@ -77,7 +77,7 @@ export const NAV: Record<Role, NavItem[]> = {
     { label: "Farmer Queries", path: "officer/queries", icon: ClipboardList },
     { label: "Pending Queries", path: "officer/pending", icon: CalendarCheck },
     { label: "My Assigned Queries", path: "officer/assigned", icon: ListChecks },
-    { label: "Chat with Farmers", path: "officer/chat", icon: MessageSquare },
+    { label: "Chat Inbox", path: "officer/chat", icon: MessageSquare },
     { label: "Crops", path: "officer/crops", icon: Sprout },
     { label: "Diseases", path: "officer/diseases", icon: Bug },
     { label: "Pesticides", path: "officer/pesticides", icon: Leaf },
