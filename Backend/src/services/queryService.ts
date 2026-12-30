@@ -6,6 +6,7 @@ import type {
   OfficerQueryFilterInput,
   RespondToQueryInput,
 } from "../validators/queryValidator.js";
+import { getUnreadCount } from "./chatService.js";
 
 export const VALID_STATUS_TRANSITIONS: Record<QueryStatus, QueryStatus[]> = {
   PENDING: ["IN_REVIEW"],
@@ -130,6 +131,170 @@ export async function getMyQueries(farmerId: number) {
       },
     },
   });
+}
+
+export async function getFarmerDashboardSummary(farmerId: number) {
+  const [
+    totalQueries,
+    statusCounts,
+    cropImages,
+    audioFiles,
+    savedSchemes,
+    unreadMessages,
+    recentQueries,
+  ] = await Promise.all([
+    prisma.farmerQuery.count({ where: { farmerId } }),
+    prisma.farmerQuery.groupBy({
+      by: ["status"],
+      where: { farmerId },
+      _count: { _all: true },
+    }),
+    prisma.mediaAsset.count({
+      where: { userId: farmerId, purpose: "crop-images", mediaType: "IMAGE" },
+    }),
+    prisma.mediaAsset.count({
+      where: { userId: farmerId, purpose: "voice-queries", mediaType: "AUDIO" },
+    }),
+    prisma.governmentSchemeSave.count({ where: { userId: farmerId } }),
+    getUnreadCount(farmerId),
+    prisma.farmerQuery.findMany({
+      where: { farmerId },
+      orderBy: { createdAt: "desc" },
+      take: 3,
+      select: {
+        id: true,
+        title: true,
+        cropName: true,
+        status: true,
+        createdAt: true,
+        updatedAt: true,
+        mediaAssets: {
+          where: { mediaType: "IMAGE" },
+          orderBy: { createdAt: "asc" },
+          take: 1,
+          select: { secureUrl: true },
+        },
+      },
+    }),
+  ]);
+
+  const byStatus = new Map(
+    statusCounts.map((row) => [row.status, row._count._all]),
+  );
+  return {
+    queries: {
+      total: totalQueries,
+      pending: byStatus.get("PENDING") ?? 0,
+      inProgress: byStatus.get("IN_REVIEW") ?? 0,
+      answered: byStatus.get("ANSWERED") ?? 0,
+      resolved: byStatus.get("CLOSED") ?? 0,
+    },
+    media: {
+      cropImages,
+      audioFiles,
+    },
+    savedSchemes,
+    unreadMessages,
+    recentQueries,
+  };
+}
+
+export type FarmerDashboardActivityType =
+  | "QUERY_SUBMITTED"
+  | "ATTACHMENT_UPLOADED"
+  | "OFFICER_REPLIED";
+
+export interface FarmerDashboardActivity {
+  id: string;
+  type: FarmerDashboardActivityType;
+  title: string;
+  description: string;
+  occurredAt: Date;
+  queryId?: number;
+}
+
+export async function getFarmerDashboardActivities(
+  farmerId: number,
+  offset: number,
+  limit: number,
+) {
+  const take = offset + limit;
+  const [queries, attachments, replies, queryCount, attachmentCount, replyCount] = await Promise.all([
+    prisma.farmerQuery.findMany({
+      where: { farmerId },
+      orderBy: { createdAt: "desc" },
+      take,
+      select: { id: true, title: true, createdAt: true },
+    }),
+    prisma.mediaAsset.findMany({
+      where: { userId: farmerId, farmerQueryId: { not: null } },
+      orderBy: { createdAt: "desc" },
+      take,
+      select: {
+        id: true,
+        farmerQueryId: true,
+        mediaType: true,
+        purpose: true,
+        createdAt: true,
+        farmerQuery: { select: { title: true } },
+      },
+    }),
+    prisma.recommendation.findMany({
+      where: { query: { farmerId } },
+      orderBy: { createdAt: "desc" },
+      take,
+      select: {
+        id: true,
+        createdAt: true,
+        queryId: true,
+        query: { select: { title: true } },
+        officer: { select: { name: true } },
+      },
+    }),
+    prisma.farmerQuery.count({ where: { farmerId } }),
+    prisma.mediaAsset.count({
+      where: { userId: farmerId, farmerQueryId: { not: null } },
+    }),
+    prisma.recommendation.count({ where: { query: { farmerId } } }),
+  ]);
+
+  const activities: FarmerDashboardActivity[] = [
+    ...queries.map((query) => ({
+      id: `query:${query.id}`,
+      type: "QUERY_SUBMITTED" as const,
+      title: "Query submitted",
+      description: query.title,
+      occurredAt: query.createdAt,
+      queryId: query.id,
+    })),
+    ...attachments.map((asset) => ({
+      id: `attachment:${asset.id}`,
+      type: "ATTACHMENT_UPLOADED" as const,
+      title: asset.mediaType === "AUDIO" ? "Audio attachment uploaded" : "Image attachment uploaded",
+      description: asset.farmerQuery?.title ?? asset.purpose,
+      occurredAt: asset.createdAt,
+      queryId: asset.farmerQueryId ?? undefined,
+    })),
+    ...replies.map((reply) => ({
+      id: `reply:${reply.id}`,
+      type: "OFFICER_REPLIED" as const,
+      title: "Officer replied",
+      description: `${reply.officer.name} replied to ${reply.query.title}`,
+      occurredAt: reply.createdAt,
+      queryId: reply.queryId,
+    })),
+  ].sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime());
+
+  const page = activities.slice(offset, offset + limit);
+  return {
+    activities: page,
+    pagination: {
+      page: Math.floor(offset / limit) + 1,
+      limit,
+      total: queryCount + attachmentCount + replyCount,
+      pages: Math.ceil(activities.length / limit),
+    },
+  };
 }
 
 export async function getQueryByIdForFarmer(queryId: number, farmerId: number) {

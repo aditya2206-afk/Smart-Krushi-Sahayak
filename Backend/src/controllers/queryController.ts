@@ -7,6 +7,8 @@ import {
   getMyQueries,
   getQueryByIdForFarmer,
   getQueryByIdForStaff,
+  getFarmerDashboardSummary,
+  getFarmerDashboardActivities,
 } from "../services/queryService.js";
 import { createQuerySchema } from "../validators/queryValidator.js";
 
@@ -68,6 +70,7 @@ export async function getFarmerQueryById(req: AuthRequest, res: Response): Promi
       res.status(401).json({ success: false, message: "Authentication required. Please provide a valid Bearer token." });
       return;
     }
+
     const queryId = Number(req.params.id);
     if (!Number.isInteger(queryId) || queryId <= 0) {
       res.status(400).json({ success: false, message: "Invalid query id" });
@@ -82,6 +85,37 @@ export async function getFarmerQueryById(req: AuthRequest, res: Response): Promi
 
     const query = await getQueryByIdForStaff(queryId);
     res.status(200).json({ success: true, query });
+  } catch (error: unknown) {
+    handleError(res, error);
+  }
+}
+
+export async function getDashboardSummary(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const userId = requireAuth(req);
+    if (userId === null) {
+      res.status(401).json({ success: false, message: "Authentication required." });
+      return;
+    }
+    const summary = await getFarmerDashboardSummary(userId);
+    res.status(200).json({ success: true, data: summary });
+  } catch (error: unknown) {
+    handleError(res, error);
+  }
+}
+
+export async function getDashboardActivities(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const userId = requireAuth(req);
+    if (userId === null) {
+      res.status(401).json({ success: false, message: "Authentication required." });
+      return;
+    }
+    const page = Math.max(1, Number(req.query["page"]) || 1);
+    const limit = Math.min(50, Math.max(1, Number(req.query["limit"]) || 10));
+    const offset = (page - 1) * limit;
+    const result = await getFarmerDashboardActivities(userId, offset, limit);
+    res.status(200).json({ success: true, data: result });
   } catch (error: unknown) {
     handleError(res, error);
   }

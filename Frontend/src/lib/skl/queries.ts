@@ -102,6 +102,69 @@ export async function fetchMyQueries(): Promise<BackendQuery[]> {
   return body.queries ?? [];
 }
 
+export interface FarmerDashboardSummary {
+  queries: {
+    total: number;
+    pending: number;
+    inProgress: number;
+    answered: number;
+    resolved: number;
+  };
+  media: { cropImages: number; audioFiles: number };
+  savedSchemes: number;
+  unreadMessages: number;
+  recentQueries: Array<{
+    id: number;
+    title: string;
+    cropName: string;
+    status: BackendQueryStatus;
+    createdAt: string;
+    updatedAt: string;
+    mediaAssets: Array<{ secureUrl: string }>;
+  }>;
+}
+
+export interface FarmerDashboardActivity {
+  id: string;
+  type: "QUERY_SUBMITTED" | "ATTACHMENT_UPLOADED" | "OFFICER_REPLIED";
+  title: string;
+  description: string;
+  occurredAt: string;
+  queryId?: number;
+}
+
+export interface FarmerDashboardActivities {
+  activities: FarmerDashboardActivity[];
+  pagination: { page: number; limit: number; total: number; pages: number };
+}
+
+export async function fetchFarmerDashboardSummary(): Promise<FarmerDashboardSummary> {
+  const res = await authFetch(`${API_BASE_URL}/api/queries/dashboard/summary`, { method: "GET" });
+  const body = (await parseBody(res)) as { success: boolean; data?: FarmerDashboardSummary; message?: string };
+  if (!res.ok || !body?.data) throw new Error(errorMessage(res.status, body, "Failed to load dashboard."));
+  return body.data;
+}
+
+export async function fetchFarmerDashboardActivities(
+  page = 1,
+  limit = 10,
+): Promise<FarmerDashboardActivities> {
+  const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+  const res = await authFetch(`${API_BASE_URL}/api/queries/dashboard/activities?${params}`, { method: "GET" });
+  const body = (await parseBody(res)) as { success: boolean; data?: FarmerDashboardActivities; message?: string };
+  if (!res.ok || !body?.data) throw new Error(errorMessage(res.status, body, "Failed to load activities."));
+  return body.data;
+}
+
+export async function fetchUnreadChatCount(): Promise<number> {
+  const res = await authFetch(`${API_BASE_URL}/api/chat/unread`, { method: "GET" });
+  const body = (await parseBody(res)) as { success: boolean; count?: number; message?: string };
+  if (!res.ok || typeof body?.count !== "number") {
+    throw new Error(errorMessage(res.status, body, "Failed to load unread messages."));
+  }
+  return body.count;
+}
+
 export async function fetchFarmerQueryById(id: number): Promise<BackendQuery> {
   const res = await authFetch(`${API_BASE_URL}/api/queries/${id}`, { method: "GET" });
   const body = (await parseBody(res)) as { success: boolean; query?: BackendQuery; message?: string };
