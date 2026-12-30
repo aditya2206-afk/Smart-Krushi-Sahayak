@@ -13,6 +13,10 @@ import appCss from "../styles.css?url";
 import { StoreProvider } from "@/lib/skl/store";
 import { Toaster } from "@/components/ui/sonner";
 import { t } from "@/lib/skl/i18n";
+import {
+  GlobalLoadingIndicator,
+  StartupGate,
+} from "@/components/GlobalLoadingIndicator";
 
 function NotFoundComponent() {
   return (
@@ -126,8 +130,11 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <StoreProvider>
-        {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-        <Outlet />
+        <StartupGate>
+          {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+          <Outlet />
+        </StartupGate>
+        <GlobalLoadingIndicator />
         <Toaster position="top-right" richColors />
       </StoreProvider>
     </QueryClientProvider>
