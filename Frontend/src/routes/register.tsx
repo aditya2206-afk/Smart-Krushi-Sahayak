@@ -127,11 +127,6 @@ function RegisterPage() {
                 </button>
               ))}
             </div>
-            <Card className="mt-6 gap-0 p-4 text-sm text-muted-foreground">
-              {t(
-                "\ud83d\udee1 Admin accounts are created internally by the platform team and cannot be registered publicly.",
-              )}
-            </Card>
           </>
         ) : (
           <>
