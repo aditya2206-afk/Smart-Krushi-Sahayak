@@ -186,6 +186,26 @@
     border-color: var(--color-border);
   }
 
+  .farmer-location-select {
+    color-scheme: light;
+  }
+
+  .farmer-location-select option {
+    background-color: oklch(0.98 0.02 65);
+    color: oklch(0.28 0.03 260);
+  }
+
+  .farmer-location-select option:hover,
+  .farmer-location-select option:focus {
+    background-color: oklch(0.96 0.024 150);
+    color: oklch(0.52 0.129 149);
+  }
+
+  .farmer-location-select option:checked {
+    background-color: oklch(0.96 0.024 150);
+    color: oklch(0.52 0.129 149);
+  }
+
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
@@ -260,4 +280,39 @@
 
 @utility animate-floaty {
   animation: floaty 5s ease-in-out infinite;
+}
+
+.farmer-select-trigger {
+  border-color: #D5E3D5;
+  color: #263238;
+}
+
+.farmer-select-trigger[data-placeholder] {
+  color: #263238;
+}
+
+.farmer-select-content {
+  background-color: #F0F7F0;
+  border-color: #D5E3D5;
+  color: #263238;
+}
+
+.farmer-select-item {
+  background-color: #F0F7F0;
+  color: #263238;
+}
+
+.farmer-select-item[data-highlighted] {
+  background-color: #DCEEDD;
+  color: #263238;
+}
+
+.farmer-select-item[data-state="checked"] {
+  background-color: #C8E6C9;
+  color: #247A45;
+}
+
+.farmer-select-item[data-highlighted][data-state="checked"] {
+  background-color: #C8E6C9;
+  color: #247A45;
 }

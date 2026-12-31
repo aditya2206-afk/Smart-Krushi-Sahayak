@@ -50,14 +50,58 @@ test("requires farmer information and validates farmer mobile numbers", () => {
   assert.equal(invalidFarmSize.success, false);
 });
 
-test("keeps other public-role registration independent of farmer details", () => {
-  const parsed = registerSchema.safeParse({
+test("allows seller and buyer registration with their required profiles", () => {
+  const seller = registerSchema.safeParse({
     name: "Produce Seller",
     email: "seller@example.test",
     password: "seller-pass-123",
     role: "SELLER",
+    sellerProfile: {
+      phone: "9876543210",
+      businessName: "Green Produce Shop",
+      state: "Maharashtra",
+      district: "Pune",
+      taluka: "Haveli",
+      village: "Hadapsar",
+      pincode: "411028",
+      address: "Market Yard, Hadapsar",
+      productCategories: ["VEGETABLE", "FRUIT"],
+    },
   });
-  assert.equal(parsed.success, true);
+  const buyer = registerSchema.safeParse({
+    name: "Produce Buyer",
+    email: "buyer@example.test",
+    password: "buyer-pass-123",
+    role: "BUYER",
+    buyerProfile: {
+      phone: "9876543211",
+      state: "Maharashtra",
+      district: "Pune",
+      taluka: "Haveli",
+      village: "Hadapsar",
+      pincode: "411028",
+      address: "Market Yard, Hadapsar",
+    },
+  });
+  assert.equal(seller.success, true);
+  assert.equal(buyer.success, true);
+});
+
+test("requires seller and buyer role-specific profiles", () => {
+  const seller = registerSchema.safeParse({
+    name: "Missing Seller Info",
+    email: "missing-seller@example.test",
+    password: "seller-pass-123",
+    role: "SELLER",
+  });
+  const buyer = registerSchema.safeParse({
+    name: "Missing Buyer Info",
+    email: "missing-buyer@example.test",
+    password: "buyer-pass-123",
+    role: "BUYER",
+  });
+  assert.equal(seller.success, false);
+  assert.equal(buyer.success, false);
 });
 
 test("keeps profile edits permissive for existing farmers with partial profile data", () => {

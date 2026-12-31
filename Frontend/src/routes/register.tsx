@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import * as React from "react";
 import { useCallback, useRef, useState } from "react";
 import { ArrowLeft, CheckCircle2, ShoppingBag, Store, UserCog, Wheat } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -6,6 +7,13 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { toast } from "sonner";
 import { LanguageSelector, Logo } from "@/components/skl/common";
 import { OfficerRegisterForm } from "@/components/skl/OfficerRegisterShell";
@@ -22,8 +30,63 @@ import { formatT, t } from "@/lib/skl/i18n";
 import {
   districtsForState,
   PREFERRED_LANGUAGES,
-  STATES_AND_UTS,
 } from "@/lib/skl/farmerLocations";
+import { MAHARASHTRA_DISTRICTS, talukasForDistrict } from "@/lib/skl/maharashtraLocations";
+
+const PRODUCT_CATEGORIES = [
+  ["VEGETABLE", "Vegetables"],
+  ["FRUIT", "Fruits"],
+  ["GRAIN", "Grains"],
+  ["PULSE", "Pulses"],
+  ["COMMERCIAL_CROP", "Commercial Crops"],
+  ["OTHER", "Other"],
+] as const;
+
+function FarmerSelect({
+  id,
+  value,
+  placeholder,
+  options,
+  error,
+  onValueChange,
+  onBlur,
+}: {
+  id: string;
+  value: string;
+  placeholder: string;
+  options: readonly string[];
+  error: string;
+  onValueChange: (value: string) => void;
+  onBlur: () => void;
+}) {
+  return (
+    <Select value={value} onValueChange={onValueChange}>
+      <SelectTrigger
+        id={id}
+        aria-invalid={Boolean(error)}
+        onBlur={onBlur}
+        className={`farmer-select-trigger h-10 w-full border bg-background px-3 text-sm ${error ? "border-destructive" : ""}`}
+      >
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent
+        position="popper"
+        sideOffset={4}
+        className="farmer-select-content rounded-lg border shadow-soft"
+      >
+        {options.map((option) => (
+          <SelectItem
+            key={option}
+            value={option}
+            className="farmer-select-item cursor-pointer rounded-sm py-2 text-sm"
+          >
+            {option}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
 
 export const Route = createFileRoute("/register")({
   head: () => ({
@@ -147,11 +210,39 @@ function RegisterPage() {
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({
+  label,
+  error,
+  success,
+  required,
+  children,
+}: {
+  label: string;
+  error?: string;
+  success?: boolean;
+  required?: boolean;
+  children: React.ReactNode;
+}) {
+  const enhanceElement = (element: React.ReactNode): React.ReactNode => {
+    if (!React.isValidElement<{ className?: string }>(element)) return element;
+    return React.cloneElement(element, {
+      className: `${element.props.className ?? ""}${error ? " border border-destructive" : ""}`,
+    });
+  };
+  const enhancedChildren = React.isValidElement(children) && children.type === React.Fragment
+    ? React.Children.map(
+        (children.props as { children?: React.ReactNode }).children,
+        enhanceElement,
+      )
+    : enhanceElement(children);
   return (
-    <div>
-      <Label className="text-sm">{label}</Label>
-      <div className="mt-1.5">{children}</div>
+    <div className="relative">
+      <Label className="text-sm">
+        {label}{required ? <span className="ml-1 text-destructive">*</span> : null}
+      </Label>
+      <div className="mt-1.5">{enhancedChildren}</div>
+      {error ? <p className="mt-1 text-xs text-destructive">{error}</p> : null}
+      {!error && success ? <p className="mt-1 text-xs text-green-600">✓ Looks good</p> : null}
     </div>
   );
 }
@@ -172,18 +263,101 @@ function AuthRegisterForm({
   const [confirm, setConfirm] = useState("");
   const [step, setStep] = useState(1);
   const [phone, setPhone] = useState("");
+  const [businessName, setBusinessName] = useState("");
   const [village, setVillage] = useState("");
   const [district, setDistrict] = useState("");
-  const [state, setState] = useState("");
+  const [taluka, setTaluka] = useState("");
+  const [pincode, setPincode] = useState("");
+  const [address, setAddress] = useState("");
+  const [productCategories, setProductCategories] = useState<string[]>([]);
+  const [state, setState] = useState(role === "FARMER" || role === "SELLER" || role === "BUYER" ? "Maharashtra" : "");
   const [preferredLanguage, setPreferredLanguage] = useState("");
   const [farmSize, setFarmSize] = useState("");
   const [farmSizeUnit, setFarmSizeUnit] = useState<"Acres" | "Hectares">("Acres");
   const [mainCrops, setMainCrops] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [submitted, setSubmitted] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const { setSession } = useStore();
   const googleRequestInFlight = useRef(false);
+
+  const touch = (field: string) => setTouched((current) => ({ ...current, [field]: true }));
+
+  const validationError = (field: string): string => {
+    const text = (value: string) => value.trim();
+    if (field === "name") {
+      if (!text(name)) return "Please enter your full name.";
+      if (text(name).length < 2) return "Full name must have at least 2 characters.";
+      if (!/^[\p{L}][\p{L} .'’-]*$/u.test(text(name))) return "Use letters, spaces, apostrophes or hyphens.";
+    }
+    if (field === "email") {
+      if (!text(email)) return "Email is required.";
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text(email))) return "Enter a valid email address.";
+    }
+    if (field === "password") {
+      if (!password) return "Password is required.";
+      if (password.length < 8) return "Password must be at least 8 characters.";
+    }
+    if (field === "confirm") {
+      if (!confirm) return "Confirm your password.";
+      if (password !== confirm) return "Passwords do not match.";
+    }
+    if (field === "phone") {
+      if (!phone) return "Mobile number is required.";
+      if (!/^[6-9]\d{9}$/.test(phone)) return "Enter a valid 10-digit Indian mobile number.";
+    }
+    if (field === "businessName" && role === "SELLER" && !text(businessName)) return "Shop / Business Name is required.";
+    if (field === "district" && !district) return "Please select a district.";
+    if (field === "taluka" && !taluka) return "Please select a taluka.";
+    if (field === "village" && !text(village)) return "Village is required.";
+    if (field === "pincode") {
+      if (!pincode) return "Pincode is required.";
+      if (!/^\d{6}$/.test(pincode)) return "Pincode must be exactly 6 digits.";
+    }
+    if (field === "address" && !text(address)) return "Complete Address is required.";
+    if (field === "productCategories" && role === "SELLER" && productCategories.length === 0) {
+      return "Select at least one product category.";
+    }
+    if (field === "state" && role === "FARMER" && !state) return "Please select a state.";
+    if (field === "preferredLanguage" && role === "FARMER" && !preferredLanguage) return "Please select a preferred language.";
+    if (field === "farmSize" && role === "FARMER") {
+      const size = Number(farmSize);
+      if (!farmSize || !Number.isFinite(size) || size <= 0 || size > 100000 || !/^\d+(?:\.\d{1,2})?$/.test(farmSize)) {
+        return "Enter a farm size greater than zero and no more than 100,000.";
+      }
+    }
+    if (field === "mainCrops" && role === "FARMER") {
+      const crops = mainCrops.split(",").map((crop) => crop.trim()).filter(Boolean);
+      if (crops.length === 0 || crops.length > 30 || crops.some((crop) => crop.length > 60)) {
+        return "Enter 1-30 crops separated by commas.";
+      }
+    }
+    return "";
+  };
+
+  const visibleError = (field: string): string => {
+    if (!touched[field] && !submitted) return "";
+    const problem = validationError(field);
+    if (problem) return problem;
+    return submitted ? "" : fieldErrors[field] || "";
+  };
+  const valid = (field: string): boolean => {
+    if (!touched[field] && !submitted) return false;
+    if (validationError(field)) return false;
+    const values: Record<string, unknown> = {
+      name, email, password, confirm, phone, businessName, district, taluka, village, pincode, address,
+      state, preferredLanguage, farmSize, mainCrops,
+    };
+    return field === "productCategories" ? productCategories.length > 0 : Boolean(values[field]);
+  };
+
+  const focusFirst = (fields: string[]) => {
+    const field = fields.find((item) => validationError(item));
+    if (field) requestAnimationFrame(() => document.getElementById(field)?.focus());
+  };
 
   const authenticateWithGoogle = useCallback(async (credential: string) => {
     if (googleRequestInFlight.current) return;
@@ -214,45 +388,71 @@ function AuthRegisterForm({
   }, [navigate, role, setSession]);
 
   const validateAccount = (): boolean => {
+    const next: Record<string, string> = {};
     if (!name.trim()) {
-      setError("Please enter your full name.");
-      return false;
+      next["name"] = "Please enter your full name.";
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      setError("Please enter a valid email address.");
-      return false;
+      next["email"] = "Please enter a valid email address.";
     }
     if (password.length < 8) {
-      setError("Password must be at least 8 characters long.");
-      return false;
+      next["password"] = "Password must be at least 8 characters long.";
     }
     if (password !== confirm) {
-      setError("Passwords do not match.");
-      return false;
+      next["confirm"] = "Passwords do not match.";
     }
+    setFieldErrors(next);
+    if (Object.keys(next).length > 0) return false;
+    return true;
+  };
+
+  const validateSellerBuyer = (): boolean => {
+    const next: Record<string, string> = {};
+    if (!/^[6-9]\d{9}$/.test(phone.trim())) next["phone"] = "Enter a valid 10-digit mobile number.";
+    if (role === "SELLER" && !businessName.trim()) next["businessName"] = "Shop / Business Name is required.";
+    if (!district) next["district"] = "Please select a district.";
+    if (!taluka) next["taluka"] = "Please select a taluka.";
+    if (!village.trim()) next["village"] = "Village is required.";
+    if (!/^\d{6}$/.test(pincode)) next["pincode"] = "Pincode must be exactly 6 digits.";
+    if (!address.trim()) next["address"] = "Complete Address is required.";
+    if (role === "SELLER" && productCategories.length === 0) next["productCategories"] = "Select at least one product category.";
+    setFieldErrors(next);
+    if (Object.keys(next).length > 0) return false;
     return true;
   };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!validateAccount()) return;
-    if (role === "FARMER" && step === 1) {
+    setSubmitted(true);
+    if (!validateAccount()) {
+      focusFirst(["name", "email", "password", "confirm"]);
+      return;
+    }
+    if ((role === "FARMER" || role === "SELLER" || role === "BUYER") && step === 1) {
       setError(null);
+      setSubmitted(false);
       setStep(2);
+      return;
+    }
+    if ((role === "SELLER" || role === "BUYER") && !validateSellerBuyer()) {
+      focusFirst(["phone", "businessName", "district", "taluka", "village", "pincode", "address", "productCategories"]);
       return;
     }
     const crops = mainCrops.split(",").map((crop) => crop.trim()).filter(Boolean);
     if (role === "FARMER") {
       if (!/^[6-9]\d{9}$/.test(phone.trim())) {
         setError("Enter a valid 10-digit mobile number.");
+        focusFirst(["phone"]);
         return;
       }
       if (!village.trim() || !district.trim() || !state) {
         setError("Please complete your village, district, and state.");
+        focusFirst(["state", "district", "village"]);
         return;
       }
       if (!preferredLanguage) {
         setError("Please select your preferred language.");
+        focusFirst(["preferredLanguage"]);
         return;
       }
       const size = Number(farmSize);
@@ -263,10 +463,12 @@ function AuthRegisterForm({
         !/^\d+(?:\.\d{1,2})?$/.test(farmSize)
       ) {
         setError("Enter a farm size greater than zero and no more than 100,000.");
+        focusFirst(["farmSize"]);
         return;
       }
       if (crops.length === 0 || crops.length > 30 || crops.some((crop) => crop.length > 60)) {
         setError("Enter between 1 and 30 main crops, with each crop no longer than 60 characters.");
+        focusFirst(["mainCrops"]);
         return;
       }
     }
@@ -291,7 +493,33 @@ function AuthRegisterForm({
                 mainCrops: crops,
               },
             }
-          : {}),
+          : role === "SELLER"
+            ? {
+                sellerProfile: {
+                  phone: phone.trim(),
+                  businessName: businessName.trim(),
+                  state,
+                  district,
+                  taluka,
+                  village: village.trim(),
+                  pincode,
+                  address: address.trim(),
+                  productCategories,
+                },
+              }
+            : role === "BUYER"
+              ? {
+                  buyerProfile: {
+                    phone: phone.trim(),
+                    state,
+                    district,
+                    taluka,
+                    village: village.trim(),
+                    pincode,
+                    address: address.trim(),
+                  },
+                }
+              : {}),
       });
       toast.success(t("Registration successful"));
       onDone(`Account created for ${user.email} as ${user.role}. Please login.`);
@@ -311,7 +539,8 @@ function AuthRegisterForm({
           {role}
         </Badge>
       </div>
-      {role === "FARMER" ? (
+      <p className="mt-2 text-xs text-muted-foreground"><span className="text-destructive">*</span> Required fields</p>
+      {(role === "FARMER" || role === "SELLER" || role === "BUYER") ? (
         <div className="mt-5">
           <div className="flex items-center gap-3 text-sm">
             {[1, 2].map((stepNumber) => (
@@ -320,80 +549,166 @@ function AuthRegisterForm({
                   {stepNumber}
                 </span>
                 <span className={step === stepNumber ? "font-medium" : "text-muted-foreground"}>
-                  {stepNumber === 1 ? t("Account Information") : t("Farmer Information")}
+                  {stepNumber === 1
+                    ? t("Account Information")
+                    : role === "SELLER"
+                      ? t("Seller Information")
+                      : role === "BUYER"
+                        ? t("Buyer Information")
+                        : t("Farmer Information")}
                 </span>
               </div>
             ))}
           </div>
           <p className="mt-2 text-sm text-muted-foreground">
-            {step === 1 ? t("Create your account to continue.") : t("Add your contact, location, and farm details.")}
+            {step === 1
+              ? t("Create your account to continue.")
+              : role === "SELLER"
+                ? t("Add your contact, location, and business details.")
+                : role === "BUYER"
+                  ? t("Add your contact and location details.")
+                : t("Add your contact, location, and farm details.")}
           </p>
         </div>
-      ) : (
-        <p className="mt-1 text-sm text-muted-foreground">{t("Admin accounts cannot be registered publicly.")}</p>
-      )}
+      ) : null}
       <form className="mt-6 grid gap-4 sm:grid-cols-2" onSubmit={submit}>
         {role === "FARMER" && step === 2 ? (
           <>
-            <Field label={t("Mobile Number")}>
-              <Input type="tel" inputMode="numeric" autoComplete="tel-national" required maxLength={10} pattern="[6-9][0-9]{9}" placeholder="10-digit mobile number" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} />
+            <Field label={t("Mobile Number")} required error={visibleError("phone")} success={valid("phone")}>
+              <Input id="phone" aria-invalid={Boolean(visibleError("phone"))} type="tel" inputMode="numeric" autoComplete="tel-national" required maxLength={10} pattern="[6-9][0-9]{9}" placeholder="10-digit mobile number" value={phone} onInput={() => touch("phone")} onBlur={() => touch("phone")} onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} />
             </Field>
-            <Field label={t("State")}>
-              <select required value={state} onChange={(e) => { setState(e.target.value); setDistrict(""); }} className="h-10 w-full rounded-md border bg-background px-3 text-sm">
-                <option value="">{t("Select state or union territory")}</option>
-                {STATES_AND_UTS.map((item) => <option key={item} value={item}>{item}</option>)}
-              </select>
+            <Field label={t("State")} required>
+              <Input id="state" name="state" required readOnly value={state} className="h-10 w-full rounded-md border bg-muted px-3 text-sm" />
             </Field>
-            <Field label={t("District")}>
+            <Field label={t("District")} required error={visibleError("district")} success={valid("district")}>
               {state === "Maharashtra" ? (
-                <select required value={district} onChange={(e) => setDistrict(e.target.value)} className="h-10 w-full rounded-md border bg-background px-3 text-sm">
-                  <option value="">{t("Select district")}</option>
-                  {districtsForState(state).map((item) => <option key={item} value={item}>{item}</option>)}
-                </select>
+                <FarmerSelect
+                  id="district"
+                  value={district}
+                  placeholder={t("Select district")}
+                  options={districtsForState(state)}
+                  error={visibleError("district")}
+                  onValueChange={(value) => { touch("district"); setDistrict(value); }}
+                  onBlur={() => touch("district")}
+                />
               ) : (
-                <Input required maxLength={120} placeholder={t("Enter district")} value={district} onChange={(e) => setDistrict(e.target.value)} />
+                <Input id="district" aria-invalid={Boolean(visibleError("district"))} required maxLength={120} placeholder={t("Enter district")} value={district} onInput={() => touch("district")} onBlur={() => touch("district")} onChange={(e) => setDistrict(e.target.value)} />
               )}
             </Field>
-            <Field label={t("Village")}>
-              <Input required maxLength={120} autoComplete="address-level3" placeholder={t("Enter village")} value={village} onChange={(e) => setVillage(e.target.value)} />
+            <Field label={t("Village")} required error={visibleError("village")} success={valid("village")}>
+              <Input id="village" aria-invalid={Boolean(visibleError("village"))} required maxLength={120} autoComplete="address-level3" placeholder={t("Enter village")} value={village} onInput={() => touch("village")} onBlur={() => touch("village")} onChange={(e) => setVillage(e.target.value)} />
             </Field>
-            <Field label={t("Preferred Language")}>
-              <select required value={preferredLanguage} onChange={(e) => setPreferredLanguage(e.target.value)} className="h-10 w-full rounded-md border bg-background px-3 text-sm">
-                <option value="">{t("Select language")}</option>
-                {PREFERRED_LANGUAGES.map((item) => <option key={item} value={item}>{t(item)}</option>)}
-              </select>
+            <Field label={t("Preferred Language")} required error={visibleError("preferredLanguage")} success={valid("preferredLanguage")}>
+              <FarmerSelect
+                id="preferredLanguage"
+                value={preferredLanguage}
+                placeholder={t("Select language")}
+                options={PREFERRED_LANGUAGES}
+                error={visibleError("preferredLanguage")}
+                onValueChange={(value) => { touch("preferredLanguage"); setPreferredLanguage(value); }}
+                onBlur={() => touch("preferredLanguage")}
+              />
             </Field>
             <div className="grid grid-cols-[1fr_125px] gap-3">
-              <Field label={t("Farm Size")}>
-                <Input type="number" required min="0.01" max="100000" step="0.01" value={farmSize} onChange={(e) => setFarmSize(e.target.value)} />
+              <Field label={t("Farm Size")} required error={visibleError("farmSize")} success={valid("farmSize")}>
+                <Input id="farmSize" aria-invalid={Boolean(visibleError("farmSize"))} type="number" required min="0.01" max="100000" step="0.01" value={farmSize} onInput={() => touch("farmSize")} onBlur={() => touch("farmSize")} onChange={(e) => setFarmSize(e.target.value)} />
               </Field>
-              <Field label={t("Unit")}>
+              <Field label={t("Unit")} required>
                 <select value={farmSizeUnit} onChange={(e) => setFarmSizeUnit(e.target.value as "Acres" | "Hectares")} className="h-10 w-full rounded-md border bg-background px-3 text-sm">
                   <option value="Acres">{t("Acres")}</option>
                   <option value="Hectares">{t("Hectares")}</option>
                 </select>
               </Field>
             </div>
-            <Field label={t("Main Crops")}>
-              <Input required maxLength={600} placeholder={t("e.g. Cotton, Soybean, Tur")}
-                value={mainCrops} onChange={(e) => setMainCrops(e.target.value)} />
+            <Field label={t("Main Crops")} required error={visibleError("mainCrops")} success={valid("mainCrops")}>
+              <Input id="mainCrops" aria-invalid={Boolean(visibleError("mainCrops"))} required maxLength={600} placeholder={t("e.g. Cotton, Soybean, Tur")}
+                value={mainCrops} onInput={() => touch("mainCrops")} onBlur={() => touch("mainCrops")} onChange={(e) => setMainCrops(e.target.value)} />
               <p className="mt-1 text-xs text-muted-foreground">{t("Enter multiple crops separated by commas.")}</p>
             </Field>
           </>
         ) : (
           <>
-            <Field label={t("Full Name")}>
-              <Input required maxLength={100} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
+          {!((role === "SELLER" || role === "BUYER") && step === 2) ? (
+          <>
+            {(role === "SELLER" || role === "BUYER") && step === 1 ? (
+              <div className="sm:col-span-2 mb-2">
+                <h2 className="font-semibold">{t("Account Information")}</h2>
+              </div>
+            ) : null}
+            <Field label={t("Full Name")} required error={visibleError("name")} success={valid("name")}>
+              <Input id="name" aria-invalid={Boolean(visibleError("name"))} required maxLength={100} autoComplete="name" value={name} onInput={() => touch("name")} onBlur={() => touch("name")} onChange={(e) => setName(e.target.value)} />
             </Field>
-            <Field label={t("Email")}>
-              <Input type="email" autoComplete="email" required maxLength={255} value={email} onChange={(e) => setEmail(e.target.value)} />
+            <Field label={t("Email")} required error={visibleError("email")} success={valid("email")}>
+              <Input id="email" aria-invalid={Boolean(visibleError("email"))} type="email" autoComplete="email" required maxLength={255} value={email} onInput={() => touch("email")} onBlur={() => touch("email")} onChange={(e) => setEmail(e.target.value)} />
             </Field>
-            <Field label={t("Password")}>
-              <Input type="password" autoComplete="new-password" required minLength={8} maxLength={64} value={password} onChange={(e) => setPassword(e.target.value)} />
+            <Field label={t("Password")} required error={visibleError("password")} success={valid("password")}>
+              <Input id="password" aria-invalid={Boolean(visibleError("password"))} type="password" autoComplete="new-password" required minLength={8} maxLength={64} value={password} onInput={() => touch("password")} onBlur={() => touch("password")} onChange={(e) => setPassword(e.target.value)} />
+              <p className="mt-1 text-xs text-muted-foreground">{password.length >= 8 ? "✓" : "○"} At least 8 characters</p>
             </Field>
-            <Field label={t("Confirm Password")}>
-              <Input type="password" autoComplete="new-password" required minLength={8} maxLength={64} value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+            <Field label={t("Confirm Password")} required error={visibleError("confirm")} success={valid("confirm")}>
+              <Input id="confirm" aria-invalid={Boolean(visibleError("confirm"))} type="password" autoComplete="new-password" required minLength={8} maxLength={64} value={confirm} onInput={() => touch("confirm")} onBlur={() => touch("confirm")} onChange={(e) => setConfirm(e.target.value)} />
             </Field>
+          </>
+          ) : null}
+            {(role === "SELLER" || role === "BUYER") && step === 2 ? (
+              <>
+                <div className="sm:col-span-2 mt-2 border-t pt-5">
+                  <h2 className="font-semibold">{t("Personal Details")}</h2>
+                </div>
+                <Field label={t("Mobile Number")} required error={visibleError("phone")} success={valid("phone")}>
+                  <Input id="phone" aria-invalid={Boolean(visibleError("phone"))} type="tel" inputMode="numeric" autoComplete="tel-national" required maxLength={10} pattern="[6-9][0-9]{9}" value={phone} onInput={() => touch("phone")} onBlur={() => touch("phone")} onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} />
+                </Field>
+                {role === "SELLER" ? (
+                  <Field label={t("Shop / Business Name")} required error={visibleError("businessName")} success={valid("businessName")}>
+                    <Input id="businessName" aria-invalid={Boolean(visibleError("businessName"))} required maxLength={120} value={businessName} onInput={() => touch("businessName")} onBlur={() => touch("businessName")} onChange={(e) => setBusinessName(e.target.value)} />
+                  </Field>
+                ) : null}
+                <div className="sm:col-span-2 mt-2 border-t pt-5">
+                  <h2 className="font-semibold">{t("Location Details")}</h2>
+                </div>
+                <Field label={t("State")} required>
+                  <Input id="state" name="state" required readOnly value={state} className="h-10 w-full rounded-md border bg-background px-3 text-sm" />
+                </Field>
+                <Field label={t("District")} required error={visibleError("district")} success={valid("district")}>
+                  <select id="district" aria-invalid={Boolean(visibleError("district"))} required value={district} onBlur={() => touch("district")} onChange={(e) => { touch("district"); setDistrict(e.target.value); setTaluka(""); }} className="h-10 w-full rounded-md border bg-background px-3 text-sm">
+                    <option value="">{t("Select district")}</option>
+                    {MAHARASHTRA_DISTRICTS.map((item) => <option key={item} value={item}>{item}</option>)}
+                  </select>
+                </Field>
+                <Field label={t("Taluka")} required error={visibleError("taluka")} success={valid("taluka")}>
+                  <select id="taluka" aria-invalid={Boolean(visibleError("taluka"))} required value={taluka} onBlur={() => touch("taluka")} onChange={(e) => { touch("taluka"); setTaluka(e.target.value); }} disabled={!district} className="h-10 w-full rounded-md border bg-background px-3 text-sm disabled:bg-muted">
+                    <option value="">{t("Select taluka")}</option>
+                    {talukasForDistrict(district).map((item) => <option key={item} value={item}>{item}</option>)}
+                  </select>
+                </Field>
+                <Field label={t("Village")} required error={visibleError("village")} success={valid("village")}>
+                  <Input id="village" aria-invalid={Boolean(visibleError("village"))} required maxLength={120} autoComplete="address-level3" value={village} onInput={() => touch("village")} onBlur={() => touch("village")} onChange={(e) => setVillage(e.target.value)} />
+                </Field>
+                <Field label={t("Pincode")} required error={visibleError("pincode")} success={valid("pincode")}>
+                  <Input id="pincode" aria-invalid={Boolean(visibleError("pincode"))} type="text" inputMode="numeric" required maxLength={6} pattern="[0-9]{6}" value={pincode} onInput={() => touch("pincode")} onBlur={() => touch("pincode")} onChange={(e) => setPincode(e.target.value.replace(/\D/g, "").slice(0, 6))} />
+                </Field>
+                <Field label={t("Complete Address")} required error={visibleError("address")} success={valid("address")}>
+                  <textarea id="address" aria-invalid={Boolean(visibleError("address"))} required maxLength={300} value={address} onInput={() => touch("address")} onBlur={() => touch("address")} onChange={(e) => setAddress(e.target.value)} className="min-h-24 w-full rounded-md border bg-background px-3 py-2 text-sm" />
+                </Field>
+                {role === "SELLER" ? (
+                  <>
+                    <div className="sm:col-span-2 mt-2 border-t pt-5">
+                      <h2 className="font-semibold">{t("Business Details")}</h2>
+                    </div>
+                    <Field label={t("Product Categories")} required error={visibleError("productCategories")} success={valid("productCategories")}>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {PRODUCT_CATEGORIES.map(([value, label]) => (
+                          <label key={value} className="flex items-center gap-2 text-sm">
+                            <input id={value === "VEGETABLE" ? "productCategories" : undefined} type="checkbox" checked={productCategories.includes(value)} onInput={() => touch("productCategories")} onBlur={() => touch("productCategories")} onChange={(e) => setProductCategories((current) => e.target.checked ? [...current, value] : current.filter((item) => item !== value))} />
+                            {t(label)}
+                          </label>
+                        ))}
+                      </div>
+                    </Field>
+                  </>
+                ) : null}
+              </>
+            ) : null}
           </>
         )}
         {error ? (
@@ -402,15 +717,15 @@ function AuthRegisterForm({
           </p>
         ) : null}
         <div className="flex flex-wrap gap-3 sm:col-span-2">
-          {role === "FARMER" && step === 2 ? (
-            <Button type="button" variant="outline" className="h-11" disabled={loading} onClick={() => { setError(null); setStep(1); }}>
+          {(role === "FARMER" || role === "SELLER" || role === "BUYER") && step === 2 ? (
+            <Button type="button" variant="outline" className="h-11" disabled={loading} onClick={() => { setError(null); setSubmitted(false); setStep(1); }}>
               {t("Back")}
             </Button>
           ) : null}
           <Button type="submit" className="h-11 w-full sm:w-auto sm:px-10" disabled={loading}>
             {loading
               ? t("Creating account...")
-              : role === "FARMER" && step === 1
+              : (role === "FARMER" || role === "SELLER" || role === "BUYER") && step === 1
                 ? t("Continue")
               : formatT("Create {role} Account", {
                   role: t(
@@ -428,7 +743,7 @@ function AuthRegisterForm({
           </Button>
         </div>
       </form>
-      {role !== "FARMER" || step === 1 ? <>
+      {step === 1 ? <>
       <div className="mt-6 flex items-center gap-3">
         <div className="h-px flex-1 bg-border" />
         <span className="text-xs font-medium text-muted-foreground">OR</span>

@@ -4,6 +4,10 @@ import { z } from "zod";
 // OFFICER must use POST /api/auth/register-officer (multipart + documents).
 // ADMIN must never be self-registrable.
 export const publicRoles = ["FARMER", "SELLER", "BUYER"] as const;
+const mobileField = z.string().trim().regex(/^[6-9]\d{9}$/, "Enter a valid 10-digit mobile number");
+const pincodeField = z.string().trim().regex(/^\d{6}$/, "Pincode must be exactly 6 digits");
+const requiredText = (label: string, max = 120) =>
+  z.string().trim().min(1, `${label} is required`).max(max);
 
 export const registerSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(100),
@@ -31,6 +35,35 @@ export const registerSchema = z.object({
     })
     .strict()
     .optional(),
+  sellerProfile: z
+    .object({
+      phone: mobileField,
+      businessName: requiredText("Shop / Business Name", 120),
+      state: z.literal("Maharashtra", { error: "State must be Maharashtra" }),
+      district: requiredText("District"),
+      taluka: requiredText("Taluka"),
+      village: requiredText("Village"),
+      pincode: pincodeField,
+      address: requiredText("Complete Address", 300),
+      productCategories: z
+        .array(z.enum(["VEGETABLE", "FRUIT", "GRAIN", "PULSE", "COMMERCIAL_CROP", "OTHER"]))
+        .min(1, "Select at least one product category")
+        .max(6),
+    })
+    .strict()
+    .optional(),
+  buyerProfile: z
+    .object({
+      phone: mobileField,
+      state: z.literal("Maharashtra", { error: "State must be Maharashtra" }),
+      district: requiredText("District"),
+      taluka: requiredText("Taluka"),
+      village: requiredText("Village"),
+      pincode: pincodeField,
+      address: requiredText("Complete Address", 300),
+    })
+    .strict()
+    .optional(),
 }).superRefine((input, ctx) => {
   if (input.role === "FARMER" && !input.farmerProfile) {
     ctx.addIssue({
@@ -38,6 +71,12 @@ export const registerSchema = z.object({
       path: ["farmerProfile"],
       message: "Farmer information is required",
     });
+  }
+  if (input.role === "SELLER" && !input.sellerProfile) {
+    ctx.addIssue({ code: "custom", path: ["sellerProfile"], message: "Seller information is required" });
+  }
+  if (input.role === "BUYER" && !input.buyerProfile) {
+    ctx.addIssue({ code: "custom", path: ["buyerProfile"], message: "Buyer information is required" });
   }
 });
 

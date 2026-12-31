@@ -8,6 +8,7 @@ export function OfficerRegisterDocuments(props: {
   files: Record<OfficerDocKey, File | null>;
   onPick: (key: OfficerDocKey, file: File | undefined) => void;
   onRemove: (key: OfficerDocKey) => void;
+  attempted?: boolean;
 }) {
   return (
     <div className="grid gap-4">
@@ -23,6 +24,7 @@ export function OfficerRegisterDocuments(props: {
           accept={OFFICER_ACCEPT_ATTR}
           onPick={props.onPick}
           onRemove={props.onRemove}
+          error={props.attempted && slot.required && !props.files[slot.key] ? `${slot.label} is required.` : undefined}
         />
       ))}
     </div>

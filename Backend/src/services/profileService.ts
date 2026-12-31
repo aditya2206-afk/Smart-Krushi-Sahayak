@@ -15,6 +15,12 @@ function clean(v: string | undefined): string | null | undefined {
   return v.trim();
 }
 
+function cleanPreserve(v: string | undefined, existing: string | null | undefined): string | null | undefined {
+  if (v === undefined) return undefined;
+  if (v.trim() === "") return existing ?? null;
+  return v.trim();
+}
+
 function stripMeta(p: Record<string, unknown>) {
   const { id: _a, userId: _b, createdAt: _c, updatedAt: _d, ...rest } = p;
   void _a; void _b; void _c; void _d;
@@ -51,10 +57,15 @@ export async function updateMyProfile(userId: number, role: Role, input: Profile
     raw = await prisma.farmerProfile.upsert({ where: { userId }, create: { userId, ...data, phone: data.phone ?? null, village: data.village ?? null, district: data.district ?? null, state: data.state ?? null, preferredLanguage: data.preferredLanguage ?? null, farmSize: data.farmSize ?? null, mainCrops: crops ?? [] }, update: { ...data, ...(crops !== undefined ? { mainCrops: crops } : {}) } });
   } else if (role === "SELLER") {
     const d = fields as SellerProfileInput;
-    raw = await prisma.sellerProfile.upsert({ where: { userId }, create: { userId, businessName: clean(d.businessName) ?? null, phone: clean(d.phone) ?? null, address: clean(d.address) ?? null, district: clean(d.district) ?? null, state: clean(d.state) ?? null, description: clean(d.description) ?? null }, update: { businessName: clean(d.businessName), phone: clean(d.phone), address: clean(d.address), district: clean(d.district), state: clean(d.state), description: clean(d.description) } });
+    const existing = await prisma.sellerProfile.findUnique({ where: { userId } });
+    const categories = d.productCategories && d.productCategories.length > 0
+      ? d.productCategories
+      : existing?.productCategories ?? [];
+    raw = await prisma.sellerProfile.upsert({ where: { userId }, create: { userId, businessName: cleanPreserve(d.businessName, existing?.businessName) ?? null, phone: cleanPreserve(d.phone, existing?.phone) ?? null, taluka: cleanPreserve(d.taluka, existing?.taluka) ?? null, village: cleanPreserve(d.village, existing?.village) ?? null, pincode: cleanPreserve(d.pincode, existing?.pincode) ?? null, address: cleanPreserve(d.address, existing?.address) ?? null, district: cleanPreserve(d.district, existing?.district) ?? null, state: cleanPreserve(d.state, existing?.state) ?? null, productCategories: categories, description: cleanPreserve(d.description, existing?.description) ?? null }, update: { businessName: cleanPreserve(d.businessName, existing?.businessName), phone: cleanPreserve(d.phone, existing?.phone), taluka: cleanPreserve(d.taluka, existing?.taluka), village: cleanPreserve(d.village, existing?.village), pincode: cleanPreserve(d.pincode, existing?.pincode), address: cleanPreserve(d.address, existing?.address), district: cleanPreserve(d.district, existing?.district), state: cleanPreserve(d.state, existing?.state), productCategories: categories, description: cleanPreserve(d.description, existing?.description) } });
   } else if (role === "BUYER") {
     const d = fields as BuyerProfileInput;
-    raw = await prisma.buyerProfile.upsert({ where: { userId }, create: { userId, phone: clean(d.phone) ?? null, address: clean(d.address) ?? null, district: clean(d.district) ?? null, state: clean(d.state) ?? null }, update: { phone: clean(d.phone), address: clean(d.address), district: clean(d.district), state: clean(d.state) } });
+    const existing = await prisma.buyerProfile.findUnique({ where: { userId } });
+    raw = await prisma.buyerProfile.upsert({ where: { userId }, create: { userId, phone: cleanPreserve(d.phone, existing?.phone) ?? null, taluka: cleanPreserve(d.taluka, existing?.taluka) ?? null, village: cleanPreserve(d.village, existing?.village) ?? null, pincode: cleanPreserve(d.pincode, existing?.pincode) ?? null, address: cleanPreserve(d.address, existing?.address) ?? null, district: cleanPreserve(d.district, existing?.district) ?? null, state: cleanPreserve(d.state, existing?.state) ?? null }, update: { phone: cleanPreserve(d.phone, existing?.phone), taluka: cleanPreserve(d.taluka, existing?.taluka), village: cleanPreserve(d.village, existing?.village), pincode: cleanPreserve(d.pincode, existing?.pincode), address: cleanPreserve(d.address, existing?.address), district: cleanPreserve(d.district, existing?.district), state: cleanPreserve(d.state, existing?.state) } });
   } else if (role === "OFFICER") {
     const d = fields as OfficerProfileInput;
     raw = await prisma.officerProfile.upsert({ where: { userId }, create: { userId, phone: clean(d.phone) ?? null, designation: clean(d.designation) ?? null, qualification: clean(d.qualification) ?? null, specialization: clean(d.specialization) ?? null, department: clean(d.department) ?? null, experienceYears: d.experienceYears ?? null, officerId: clean(d.officerId) ?? null, district: clean(d.district) ?? null, state: clean(d.state) ?? null }, update: { phone: clean(d.phone), designation: clean(d.designation), qualification: clean(d.qualification), specialization: clean(d.specialization), department: clean(d.department), experienceYears: d.experienceYears, officerId: clean(d.officerId), district: clean(d.district), state: clean(d.state) } });

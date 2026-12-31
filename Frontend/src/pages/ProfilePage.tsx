@@ -24,6 +24,7 @@ import {
   districtsForState,
   STATES_AND_UTS,
 } from "@/lib/skl/farmerLocations";
+import { MAHARASHTRA_DISTRICTS, talukasForDistrict } from "@/lib/skl/maharashtraLocations";
 type FieldType = "text" | "textarea" | "select" | "number";
 
 interface FieldDef {
@@ -55,9 +56,13 @@ export function fieldsForRole(role: Role): FieldDef[] {
       { key: "name", label: "Owner Name" },
       { key: "businessName", label: "Business Name" },
       { key: "phone", label: "Mobile" },
+      { key: "taluka", label: "Taluka" },
+      { key: "village", label: "Village" },
+      { key: "pincode", label: "Pincode" },
       { key: "address", label: "Address", type: "textarea" },
       { key: "district", label: "District" },
-      { key: "state", label: "State" },
+      { key: "state", label: "State", type: "select", options: ["Maharashtra"] },
+      { key: "productCategories", label: "Product Categories" },
       { key: "description", label: "Description", type: "textarea" },
     ];
   }
@@ -65,9 +70,12 @@ export function fieldsForRole(role: Role): FieldDef[] {
     return [
       { key: "name", label: "Full Name" },
       { key: "phone", label: "Mobile" },
+      { key: "taluka", label: "Taluka" },
+      { key: "village", label: "Village" },
+      { key: "pincode", label: "Pincode" },
       { key: "address", label: "Address", type: "textarea" },
       { key: "district", label: "District" },
-      { key: "state", label: "State" },
+      { key: "state", label: "State", type: "select", options: ["Maharashtra"] },
     ];
   }
   if (role === "officer") {
@@ -94,6 +102,7 @@ export function blankProfileForm(role: Role, res: ProfileResponse): FormState {
     const f = defs[i];
     if (!f || f.key === "name") continue;
     if (f.key === "mainCrops") next[f.key] = cropsToString(p[f.key]);
+    else if (f.key === "productCategories") next[f.key] = cropsToString(p[f.key]);
     else next[f.key] = str(p[f.key]);
   }
   if (role === "farmer") {
@@ -119,14 +128,21 @@ export function buildProfilePayload(role: Role, form: FormState): Record<string,
   if (role === "seller") {
     base["businessName"] = form["businessName"] ?? "";
     base["phone"] = form["phone"] ?? "";
+    base["taluka"] = form["taluka"] ?? "";
+    base["village"] = form["village"] ?? "";
+    base["pincode"] = form["pincode"] ?? "";
     base["address"] = form["address"] ?? "";
     base["district"] = form["district"] ?? "";
     base["state"] = form["state"] ?? "";
+    base["productCategories"] = cropsFromString(form["productCategories"] ?? "");
     base["description"] = form["description"] ?? "";
     return base;
   }
   if (role === "buyer") {
     base["phone"] = form["phone"] ?? "";
+    base["taluka"] = form["taluka"] ?? "";
+    base["village"] = form["village"] ?? "";
+    base["pincode"] = form["pincode"] ?? "";
     base["address"] = form["address"] ?? "";
     base["district"] = form["district"] ?? "";
     base["state"] = form["state"] ?? "";
@@ -181,8 +197,10 @@ export function ProfilePage(props: { role: Role }) {
     return (e: FieldChange) => {
       const v = e.target.value;
       setForm((f) => key === "state"
-        ? { ...f, state: v, district: "" }
-        : { ...f, [key]: v });
+        ? { ...f, state: v, district: "", taluka: "" }
+        : key === "district"
+          ? { ...f, district: v, taluka: "" }
+          : { ...f, [key]: v });
     };
   }
   async function onSave(): Promise<void> {
@@ -430,7 +448,7 @@ function ProfileFields(props: ProfileFieldsProps) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       {props.defs.map((f) => (
-        <ProfileField key={f.key} def={f} value={props.form[f.key] ?? ""} state={props.form["state"] ?? ""} role={props.role} editing={props.edit} onChange={props.onChange(f.key)} />
+        <ProfileField key={f.key} def={f} value={props.form[f.key] ?? ""} state={props.form["state"] ?? ""} district={props.form["district"] ?? ""} role={props.role} editing={props.edit} onChange={props.onChange(f.key)} />
       ))}
       <div>
         <Label className="text-xs text-muted-foreground">{t("Email (read-only)")}</Label>
@@ -444,6 +462,7 @@ interface ProfileFieldProps {
   def: FieldDef;
   value: string;
   state: string;
+  district: string;
   role: Role;
   editing: boolean;
   onChange: ChangeHandler;
@@ -479,7 +498,18 @@ function ProfileField(props: ProfileFieldProps) {
       </div>
     );
   }
-  if (props.role === "farmer" && props.def.key === "state") {
+  if ((props.role === "farmer" || props.role === "seller" || props.role === "buyer") && props.def.key === "state") {
+    if (props.role !== "farmer") {
+      return (
+        <div>
+          <Label className="text-xs text-muted-foreground">{t(props.def.label)}</Label>
+          <select value={props.value} onChange={props.onChange} className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm">
+            <option value="">Maharashtra</option>
+            <option value="Maharashtra">Maharashtra</option>
+          </select>
+        </div>
+      );
+    }
     const options = props.value && !STATES_AND_UTS.includes(props.value as (typeof STATES_AND_UTS)[number])
       ? [props.value, ...STATES_AND_UTS]
       : STATES_AND_UTS;
@@ -493,13 +523,27 @@ function ProfileField(props: ProfileFieldProps) {
       </div>
     );
   }
-  if (props.role === "farmer" && props.def.key === "district" && props.state === "Maharashtra") {
+  if ((props.role === "farmer" || props.role === "seller" || props.role === "buyer") && props.def.key === "district" && props.state === "Maharashtra") {
+    const options = props.role === "farmer"
+      ? districtsForState(props.state, props.value)
+      : [...MAHARASHTRA_DISTRICTS];
     return (
       <div>
         <Label className="text-xs text-muted-foreground">{t(props.def.label)}</Label>
         <select value={props.value} onChange={props.onChange} className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm">
           <option value="">{t("Select district")}</option>
-          {districtsForState(props.state, props.value).map((option) => <option key={option} value={option}>{option}</option>)}
+          {options.map((option) => <option key={option} value={option}>{option}</option>)}
+        </select>
+      </div>
+    );
+  }
+  if ((props.role === "seller" || props.role === "buyer") && props.def.key === "taluka" && props.district) {
+    return (
+      <div>
+        <Label className="text-xs text-muted-foreground">{t(props.def.label)}</Label>
+        <select value={props.value} onChange={props.onChange} className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm">
+          <option value="">{t("Select taluka")}</option>
+          {talukasForDistrict(props.district).map((option) => <option key={option} value={option}>{option}</option>)}
         </select>
       </div>
     );
