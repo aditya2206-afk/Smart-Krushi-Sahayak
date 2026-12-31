@@ -23,9 +23,13 @@ export const sellerProfileSchema = z
     name: nameField,
     businessName: shortText(),
     phone: phoneField,
+    taluka: shortText(),
+    village: shortText(),
+    pincode: z.string().trim().refine((value) => value === "" || /^\d{6}$/.test(value), "Pincode must be exactly 6 digits").optional(),
     address: longText(300),
     district: shortText(),
     state: shortText(),
+    productCategories: z.array(z.enum(["VEGETABLE", "FRUIT", "GRAIN", "PULSE", "COMMERCIAL_CROP", "OTHER"])).max(6).optional(),
     description: longText(1000),
   })
   .strict();
@@ -34,6 +38,9 @@ export const buyerProfileSchema = z
   .object({
     name: nameField,
     phone: phoneField,
+    taluka: shortText(),
+    village: shortText(),
+    pincode: z.string().trim().refine((value) => value === "" || /^\d{6}$/.test(value), "Pincode must be exactly 6 digits").optional(),
     address: longText(300),
     district: shortText(),
     state: shortText(),

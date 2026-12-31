@@ -36,13 +36,14 @@ export function OfficerDocRow(props: {
   accept: string;
   onPick: (key: OfficerDocKey, file: File | undefined) => void;
   onRemove: (key: OfficerDocKey) => void;
+  error?: string;
 }) {
   const { slotKey, label, required, file } = props;
   return (
     <div className="rounded-xl border p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-semibold">
-          {t(label)} {required ? "*" : <span className="ml-1 font-normal text-muted-foreground">{t("Optional")}</span>}
+          {t(label)} {required ? <span className="text-destructive">*</span> : <span className="ml-1 font-normal text-muted-foreground">{t("Optional")}</span>}
         </p>
         {file ? (
           <Badge variant="secondary" className="rounded-full">{file.name}</Badge>
@@ -50,6 +51,7 @@ export function OfficerDocRow(props: {
           <Badge variant="outline" className="rounded-full">{t(required ? "Required" : "Optional")}</Badge>
         )}
       </div>
+      {props.error ? <p className="mt-2 text-xs text-destructive">{props.error}</p> : null}
       {file && (
         <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
           <FileText className="size-3.5" />
@@ -59,6 +61,7 @@ export function OfficerDocRow(props: {
       <div className="mt-3 flex flex-wrap gap-2">
         <label className="inline-flex cursor-pointer">
           <input
+            id={`doc-${slotKey}`}
             type="file"
             accept={props.accept}
             className="hidden"

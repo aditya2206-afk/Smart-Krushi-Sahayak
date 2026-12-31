@@ -144,9 +144,13 @@ model SellerProfile {
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   businessName String?
   phone       String?
+  taluka      String?
+  village     String?
+  pincode     String?
   address     String?
   district    String?
   state       String?
+  productCategories String[] @default([])
   description String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -157,6 +161,9 @@ model BuyerProfile {
   userId    Int      @unique
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   phone     String?
+  taluka    String?
+  village   String?
+  pincode   String?
   address   String?
   district  String?
   state     String?

@@ -32,6 +32,7 @@ export function OfficerRegisterShell({ onDone }: { onDone: (m: string) => void }
   const [stateVal, setStateVal] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [attemptedStep, setAttemptedStep] = useState(0);
   const [files, setFiles] = useState<Record<OfficerDocKey, File | null>>({
     degreeCertificate: null,
     appointmentCertificate: null,
@@ -42,8 +43,10 @@ export function OfficerRegisterShell({ onDone }: { onDone: (m: string) => void }
 
   const v1 = (): string | null => {
     if (!name.trim()) return "Please enter your full name.";
+    if (name.trim().length < 2) return "Full name must have at least 2 characters.";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return "Please enter a valid email address.";
     if (!phone.trim()) return "Please enter your phone number.";
+    if (!/^[6-9]\d{9}$/.test(phone.trim())) return "Enter a valid 10-digit Indian mobile number.";
     if (password.length < 8) return "Password must be at least 8 characters long.";
     if (password !== confirm) return "Passwords do not match.";
     return null;
@@ -70,9 +73,27 @@ export function OfficerRegisterShell({ onDone }: { onDone: (m: string) => void }
   };
 
   const next = () => {
+    setAttemptedStep(step);
     const problem = step === 1 ? v1() : step === 2 ? v2() : v3();
     if (problem) {
       setError(problem);
+      const first = step === 1
+        ? ["name", "email", "phone", "password", "confirm"].find((field) => {
+            if (field === "name") return !name.trim();
+            if (field === "email") return !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+            if (field === "phone") return !/^[6-9]\d{9}$/.test(phone.trim());
+            if (field === "password") return password.length < 8;
+            return password !== confirm;
+          })
+        : step === 2
+          ? ["qualification", "designation", "department", "specialization", "experienceYears", "officerId"].find((field) => {
+              const value = field === "qualification" ? qualification : field === "designation" ? designation : field === "department" ? department : field === "specialization" ? specialization : field === "officerId" ? officerId : experienceYears;
+              return field === "experienceYears" ? !experienceYears.trim() || !Number.isInteger(Number(experienceYears)) || Number(experienceYears) < 0 || Number(experienceYears) > 60 : !value.trim();
+            })
+          : ["degreeCertificate", "appointmentCertificate", "officerIdDocument"].find((field) =>
+              field === "degreeCertificate" ? !files.degreeCertificate : field === "appointmentCertificate" ? !files.appointmentCertificate : !files.officerIdDocument,
+            );
+      if (first) requestAnimationFrame(() => document.getElementById(first)?.focus());
       return;
     }
     setError(null);
@@ -98,18 +119,21 @@ export function OfficerRegisterShell({ onDone }: { onDone: (m: string) => void }
     e.preventDefault();
     const a = v1();
     if (a) {
+      setAttemptedStep(1);
       setError(a);
       setStep(1);
       return;
     }
     const b = v2();
     if (b) {
+      setAttemptedStep(2);
       setError(b);
       setStep(2);
       return;
     }
     const c = v3();
     if (c) {
+      setAttemptedStep(3);
       setError(c);
       setStep(3);
       return;
@@ -166,6 +190,7 @@ export function OfficerRegisterShell({ onDone }: { onDone: (m: string) => void }
         <h1 className="text-2xl font-bold">{t("Krushi Adhikari Registration")}</h1>
         <Badge variant="outline" className="rounded-full">{t("OFFICER")}</Badge>
       </div>
+      <p className="mt-2 text-xs text-muted-foreground"><span className="text-destructive">*</span> Required fields</p>
       <p className="mt-1 text-sm text-muted-foreground">{t("\r\n        Your account is created as PENDING. Full access after admin verification.\r\n      ")}</p>
       <OfficerStepDots step={step} />
       <form className="mt-6" onSubmit={submit}>
@@ -181,6 +206,7 @@ export function OfficerRegisterShell({ onDone }: { onDone: (m: string) => void }
             setPassword={setPassword}
             confirm={confirm}
             setConfirm={setConfirm}
+            attempted={attemptedStep === 1}
           />
         )}
         {step === 2 && (
@@ -201,10 +227,11 @@ export function OfficerRegisterShell({ onDone }: { onDone: (m: string) => void }
             setDistrict={setDistrict}
             stateVal={stateVal}
             setStateVal={setStateVal}
+            attempted={attemptedStep === 2}
           />
         )}
         {step === 3 && (
-          <OfficerRegisterDocuments files={files} onPick={pickFile} onRemove={removeFile} />
+          <OfficerRegisterDocuments files={files} onPick={pickFile} onRemove={removeFile} attempted={attemptedStep === 3} />
         )}
         {step === 4 && (
           <OfficerRegisterSummary

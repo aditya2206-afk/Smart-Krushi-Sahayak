@@ -3,11 +3,27 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
-export function FormField({ label, children }: { label: string; children: React.ReactNode }) {
+export function FormField({
+  label,
+  required,
+  error,
+  success,
+  children,
+}: {
+  label: string;
+  required?: boolean;
+  error?: string;
+  success?: boolean;
+  children: React.ReactNode;
+}) {
   return (
-    <div>
-      <Label className="text-sm">{label}</Label>
+    <div className="[&_[aria-invalid=true]]:border-destructive">
+      <Label className="text-sm">
+        {label}{required ? <span className="ml-1 text-destructive">*</span> : null}
+      </Label>
       <div className="mt-1.5">{children}</div>
+      {error ? <p className="mt-1 text-xs text-destructive">{error}</p> : null}
+      {!error && success ? <p className="mt-1 text-xs text-green-600">✓ Looks good</p> : null}
     </div>
   );
 }

@@ -258,6 +258,26 @@ export async function registerRequest(input: {
     farmSize: string;
     mainCrops: string[];
   };
+  sellerProfile?: {
+    phone: string;
+    businessName: string;
+    state: string;
+    district: string;
+    taluka: string;
+    village: string;
+    pincode: string;
+    address: string;
+    productCategories: string[];
+  };
+  buyerProfile?: {
+    phone: string;
+    state: string;
+    district: string;
+    taluka: string;
+    village: string;
+    pincode: string;
+    address: string;
+  };
 }): Promise<SafeAuthUser> {
   const res = await fetch(`${API_BASE_URL}/api/auth/register`, {
     method: "POST",
@@ -268,6 +288,8 @@ export async function registerRequest(input: {
       password: input.password,
       role: input.role.trim().toUpperCase(),
       ...(input.farmerProfile ? { farmerProfile: input.farmerProfile } : {}),
+      ...(input.sellerProfile ? { sellerProfile: input.sellerProfile } : {}),
+      ...(input.buyerProfile ? { buyerProfile: input.buyerProfile } : {}),
     }),
   });
   if (!res.ok) {
