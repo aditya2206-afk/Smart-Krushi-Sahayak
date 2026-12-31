@@ -80,7 +80,7 @@ function answer(q: string): Msg {
 }
 
 export function Chatbot() {
-  const [open, setOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState("");
   const [msgs, setMsgs] = useState<Msg[]>([
     {
@@ -95,11 +95,16 @@ export function Chatbot() {
     setInput("");
     setTimeout(() => setMsgs((m) => [...m, answer(text)]), 500);
   };
+  const openAssistant = () => setIsOpen(true);
+  const closeAssistant = () => setIsOpen(false);
 
   return (
     <>
-      {open && (
-        <div className="fixed right-4 bottom-24 z-50 flex h-[30rem] w-[min(22rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border bg-card shadow-lift sm:bottom-20">
+      {isOpen && (
+        <div
+          id="krushi-sahayak-assistant"
+          className="fixed right-4 bottom-24 z-50 flex h-[30rem] w-[min(22rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border bg-card shadow-lift sm:bottom-20"
+        >
           <div className="brand-gradient flex items-center gap-2.5 px-4 py-3 text-primary-foreground">
             <span className="grid size-8 place-items-center rounded-lg bg-white/15">
               <Bot className="size-4" />
@@ -110,7 +115,7 @@ export function Chatbot() {
                 {t("Platform help \u2022 not a crop doctor")}
               </p>
             </div>
-            <button aria-label={t("Close assistant")} onClick={() => setOpen(false)}>
+            <button aria-label={t("Close assistant")} onClick={closeAssistant}>
               <X className="size-4" />
             </button>
           </div>
@@ -135,7 +140,7 @@ export function Chatbot() {
                         to="/app/$"
                         params={{ _splat: "farmer/crop-help" }}
                         search={{ tab: "ask" }}
-                        onClick={() => setOpen(false)}
+                        onClick={closeAssistant}
                       >
                         <Button size="sm" className="mt-2 w-full gap-1.5">
                           <Sprout className="size-3.5" /> {t("Ask Krushi Adhikari")}
@@ -178,12 +183,14 @@ export function Chatbot() {
         </div>
       )}
       <Button
-        onClick={() => setOpen((o) => !o)}
+        onClick={openAssistant}
+        aria-label={t("Assistant")}
+        aria-expanded={isOpen}
+        aria-controls="krushi-sahayak-assistant"
         size="lg"
-        className="fixed right-4 bottom-20 z-50 h-14 gap-2 rounded-full px-5 shadow-lift sm:bottom-6"
+        className="fixed right-4 bottom-20 z-50 size-11 rounded-full p-0 shadow-lift sm:bottom-6"
       >
-        <Bot className="size-5" />
-        <span className="hidden sm:inline">{t("Assistant")}</span>
+        <Bot className="size-[22px]" />
       </Button>
     </>
   );
