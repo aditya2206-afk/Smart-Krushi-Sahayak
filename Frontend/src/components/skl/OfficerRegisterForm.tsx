@@ -1,4 +1,6 @@
-import { FileText, Upload, X } from "lucide-react";
+import { CheckCircle2, CircleAlert, FileText, Upload, X } from "lucide-react";
+import * as React from "react";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -16,14 +18,61 @@ export function FormField({
   success?: boolean;
   children: React.ReactNode;
 }) {
+  const renderElement = (element: React.ReactNode): React.ReactNode => {
+    if (!React.isValidElement<{ className?: string }>(element)) return element;
+    const props = element.props as { className?: string; type?: string };
+    const passwordInput = element.type === PasswordInput;
+    const nativeInput = element.type === "input";
+    const nativeSelect = element.type === "select";
+    const textarea = element.type === "textarea";
+    const feedbackClass = error
+      ? "border-destructive"
+      : success
+        ? "border-green-600"
+        : "";
+    const paddingClass =
+      passwordInput
+        ? ""
+        : nativeInput || nativeSelect || textarea
+          ? nativeSelect
+            ? "pr-10"
+            : "pr-8"
+          : "";
+    const enhanced = React.cloneElement(element, {
+      className: `${props.className ?? ""} ${feedbackClass} ${paddingClass}`.trim(),
+      ...(passwordInput
+        ? {
+            success,
+            invalid: Boolean(error),
+          }
+        : {}),
+    });
+    const iconRight = passwordInput || nativeSelect ? "right-2.25" : "right-2";
+    const iconTop = textarea ? "top-2.5" : "top-1/2 -translate-y-1/2";
+    return (
+      <div className="relative">
+        {enhanced}
+        {error ? (
+          <CircleAlert
+            aria-hidden="true"
+            className={`absolute ${iconRight} ${iconTop} size-4 text-destructive`}
+          />
+        ) : success ? (
+          <CheckCircle2
+            aria-hidden="true"
+            className={`absolute ${iconRight} ${iconTop} size-4 text-green-600`}
+          />
+        ) : null}
+      </div>
+    );
+  };
   return (
-    <div className="[&_[aria-invalid=true]]:border-destructive">
+    <div>
       <Label className="text-sm">
         {label}{required ? <span className="ml-1 text-destructive">*</span> : null}
       </Label>
-      <div className="mt-1.5">{children}</div>
+      <div className="mt-1.5">{renderElement(children)}</div>
       {error ? <p className="mt-1 text-xs text-destructive">{error}</p> : null}
-      {!error && success ? <p className="mt-1 text-xs text-green-600">✓ Looks good</p> : null}
     </div>
   );
 }

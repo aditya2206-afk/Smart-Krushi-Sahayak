@@ -97,7 +97,7 @@ const NOTIFICATION_TARGET: Record<string, Partial<Record<Role, string>>> = {
   order: { seller: "seller/orders", buyer: "buyer/orders", admin: "admin/orders" },
   chat: {
     farmer: "farmer/questions",
-    seller: "seller/enquiries",
+    seller: "seller/chat",
     officer: "officer/queries",
     buyer: "buyer/messages",
   },

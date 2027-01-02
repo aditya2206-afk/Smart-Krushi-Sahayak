@@ -19,15 +19,18 @@ import {
   AlertTriangle,
   Boxes,
   Carrot,
+  CheckCircle2,
   Download,
   IndianRupee,
   Leaf,
   Loader2,
+  MapPin,
   MessageSquare,
   Package,
   Phone,
   Plus,
   Receipt,
+  RefreshCw,
   Search,
   Star,
   Store,
@@ -95,13 +98,21 @@ import {
   type BackendProductUnit,
 } from "@/lib/skl/products";
 import {
+  getMandiFilters,
+  getMandiLatestUpdate,
+  getMandiPrices,
+  getMandiPriceHistory,
+  mandiErrorMessage,
+  type MandiFilters,
+  type MandiLatestUpdate,
+  type MandiPrice,
+} from "@/lib/skl/mandi";
+import {
   EmptyState,
   PageHeader,
   SectionCard,
   StatCard,
   StatusBadge,
-  TrendBadge,
-  trendOf,
 } from "@/components/skl/common";
 import {
   BACKEND_ORDER_STATUSES,
@@ -125,6 +136,393 @@ import {
 import { formatLocalizedDateLabel, formatT, t } from "@/lib/skl/i18n";
 
 const SELLER = "Shree Krushi Produce";
+
+function mandiPrice(value: string | number | null): string {
+  if (value === null || value === undefined || value === "") return "—";
+  const number = Number(value);
+  return Number.isFinite(number)
+    ? `₹${number.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`
+    : "—";
+}
+
+type SourceUnit = "QUINTAL" | "KG" | "TON" | "PIECE";
+
+function normalizeSourceUnit(value: string | null): SourceUnit | null {
+  if (!value) return null;
+  const normalized = value.toLowerCase().replace(/[^a-z]/g, "");
+  if (/^(?:q|qtl|qt|quintal|quintals|rsq|rsqtl|rsquintal|perquintal)$/.test(normalized))
+    return "QUINTAL";
+  if (/^(?:kg|kgs|kilogram|kilograms|rskg)$/.test(normalized)) return "KG";
+  if (/^(?:ton|tons|tonne|tonnes|rston|rstonne)$/.test(normalized)) return "TON";
+  if (/^(?:piece|pieces|pcs|rspiece)$/.test(normalized)) return "PIECE";
+  return null;
+}
+
+function convertedModalPrice(
+  value: string | number | null,
+  sourceUnit: string | null,
+  listingUnit: BackendProductUnit,
+): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const source = normalizeSourceUnit(sourceUnit);
+  const number = Number(value);
+  if (!source || !Number.isFinite(number)) return null;
+  const factors: Record<SourceUnit, Record<BackendProductUnit, number | null>> = {
+    QUINTAL: { KG: 0.01, QUINTAL: 1, TON: 0.1, PIECE: null },
+    KG: { KG: 1, QUINTAL: 0.01, TON: 0.001, PIECE: null },
+    TON: { KG: 1000, QUINTAL: 10, TON: 1, PIECE: null },
+    PIECE: { KG: null, QUINTAL: null, TON: null, PIECE: 1 },
+  };
+  const factor = factors[source][listingUnit];
+  return factor === null ? null : number * factor;
+}
+
+interface MarketReferenceSelection {
+  row: MandiPrice;
+  convertedModal: number | null;
+  convertedUnit: BackendProductUnit | null;
+  sourceUnit: SourceUnit | null;
+}
+
+function quantityInKg(quantity: number, unit: BackendProductUnit): number | null {
+  if (!Number.isFinite(quantity) || quantity <= 0) return null;
+  if (unit === "KG") return quantity;
+  if (unit === "QUINTAL") return quantity * 100;
+  if (unit === "TON") return quantity * 1000;
+  return null;
+}
+
+function referenceTotalPrice(
+  modalPricePerQuintal: number,
+  quantity: number,
+  unit: BackendProductUnit,
+): number | null {
+  const kg = quantityInKg(quantity, unit);
+  if (kg === null || !Number.isFinite(modalPricePerQuintal) || modalPricePerQuintal <= 0)
+    return null;
+  return modalPricePerQuintal * (kg / 100);
+}
+
+function perUnitPriceForListing(
+  totalPrice: number,
+  quantity: number,
+  unit: BackendProductUnit,
+): number | null {
+  if (!Number.isFinite(totalPrice) || totalPrice <= 0) return null;
+  if (!Number.isFinite(quantity) || quantity <= 0) return null;
+  if (unit !== "KG" && unit !== "QUINTAL" && unit !== "TON") return null;
+  return totalPrice / quantity;
+}
+
+function MarketPriceReference({
+  crop,
+  location,
+  listingUnit,
+  quantity,
+  onSelect,
+  onUseReference,
+}: {
+  crop: string;
+  location: string;
+  listingUnit: BackendProductUnit;
+  quantity: string;
+  onSelect: (selection: MarketReferenceSelection | null) => void;
+  onUseReference: (modalPricePerQuintal: number) => void;
+}) {
+  const [filters, setFilters] = useState<MandiFilters | null>(null);
+  const [rows, setRows] = useState<MandiPrice[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [wide, setWide] = useState(false);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
+  const requestRef = useRef(0);
+
+  useEffect(() => {
+    void getMandiFilters()
+      .then(setFilters)
+      .catch((caught) => setError(mandiErrorMessage(caught)));
+  }, [retryKey]);
+
+  useEffect(() => {
+    requestRef.current += 1;
+    setWide(false);
+    setSelectedId(null);
+    onSelect(null);
+  }, [crop, location, onSelect]);
+
+  useEffect(() => {
+    const cropTerm = crop.trim();
+    const locationTerm = location.trim();
+    if (cropTerm.length < 2 || locationTerm.length < 2 || !filters) {
+      setRows([]);
+      setLoading(false);
+      return;
+    }
+    const normalized = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const cropKey = normalized(cropTerm);
+    const canonicalCrop =
+      filters.commodities.find((value) => normalized(value) === cropKey) ??
+      filters.commodities.find((value) => {
+        const key = normalized(value);
+        return key.includes(cropKey) || cropKey.includes(key);
+      });
+    if (!canonicalCrop) {
+      setRows([]);
+      setLoading(false);
+      setError("");
+      return;
+    }
+    const locationKey = normalized(locationTerm);
+    const district =
+      filters.districts.find((value) => locationKey.includes(normalized(value))) ?? null;
+    const market =
+      filters.markets.find((value) => locationKey.includes(normalized(value))) ?? null;
+    if (!wide && !market && !district) {
+      setRows([]);
+      setLoading(false);
+      return;
+    }
+    const request = ++requestRef.current;
+    const timer = window.setTimeout(
+      () => {
+        void (async () => {
+          try {
+            setLoading(true);
+            setError("");
+            const params = new URLSearchParams({
+              state: "Maharashtra",
+              commodity: canonicalCrop,
+              page: "1",
+              limit: "100",
+              sortBy: "arrivalDate",
+            });
+            if (!wide && market) params.set("market", market);
+            else if (!wide && district) params.set("district", district);
+            const response = await getMandiPrices(params);
+            if (request !== requestRef.current) return;
+            const data = response.data;
+            if (wide && district) {
+              data.sort((a, b) => {
+                const aExact = a.district === district ? 1 : 0;
+                const bExact = b.district === district ? 1 : 0;
+                return bExact - aExact;
+              });
+            }
+            setRows(data);
+            setSelectedId(null);
+            onSelect(null);
+          } catch (caught) {
+            if (request === requestRef.current) {
+              setRows([]);
+              setError(mandiErrorMessage(caught));
+            }
+          } finally {
+            if (request === requestRef.current) setLoading(false);
+          }
+        })();
+      },
+      wide ? 0 : 600,
+    );
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [crop, location, filters, wide, retryKey, onSelect]);
+
+  const normalizedCrop = crop.trim();
+  const normalizedLocation = location.trim();
+  const locationDistrict =
+    filters?.districts.find((value) =>
+      normalizedLocation.toLowerCase().replace(/[^a-z0-9]/g, "").includes(
+        value.toLowerCase().replace(/[^a-z0-9]/g, ""),
+      ),
+    ) ?? null;
+  const locationMarket =
+    filters?.markets.find((value) =>
+      normalizedLocation.toLowerCase().replace(/[^a-z0-9]/g, "").includes(
+        value.toLowerCase().replace(/[^a-z0-9]/g, ""),
+      ),
+    ) ?? null;
+  const canLookup = normalizedCrop.length >= 2 && normalizedLocation.length >= 2;
+  const hasLocationMatch = Boolean(locationDistrict || locationMarket);
+  const selected = rows.find((row) => row.id === selectedId) ?? null;
+  const selectedModal = selected ? Number(selected.modalPrice) : null;
+
+  const dateLabel = (value: string) =>
+    new Date(value).toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+  const unitLabel = (value: string | null) => {
+    const normalized = normalizeSourceUnit(value);
+    if (!normalized) return t("Unit not specified");
+    return normalized === "QUINTAL"
+      ? t("Quintal")
+      : normalized === "KG"
+        ? t("KG")
+        : normalized === "TON"
+          ? t("Ton")
+          : t("Piece");
+  };
+
+  return (
+    <div className="sm:col-span-2 rounded-xl border bg-pale/30 p-4">
+      <div className="flex items-start gap-3">
+        <TrendingUp className="mt-0.5 size-5 text-primary" />
+        <div className="min-w-0">
+          <p className="font-semibold">{t("Market Price Reference")}</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {normalizedCrop || t("Selected crop")} · {normalizedLocation || t("Selected location")}
+          </p>
+        </div>
+      </div>
+      {!canLookup ? (
+        <p className="mt-3 text-sm text-muted-foreground">
+          {t("Enter a crop and location to fetch matching mandi prices.")}
+        </p>
+      ) : loading ? (
+        <div className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="size-4 animate-spin" />
+          {t("Fetching latest mandi prices...")}
+        </div>
+      ) : error ? (
+        <div className="mt-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
+          <p className="text-sm text-destructive">
+            {t(
+              "Unable to fetch market prices right now. You can still enter your selling price manually.",
+            )}
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-2 gap-1.5"
+            onClick={() => setRetryKey((value) => value + 1)}
+          >
+            <RefreshCw className="size-3.5" /> {t("Retry")}
+          </Button>
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="mt-3 rounded-lg border bg-card p-3">
+          <p className="text-sm font-medium">
+            {t("No matching mandi prices found near this location.")}
+          </p>
+          {!wide ? (
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-2"
+              onClick={() => setWide(true)}
+            >
+              {t("Search wider area")}
+            </Button>
+          ) : null}
+        </div>
+      ) : (
+        <div className="mt-3 space-y-2">
+          <p className="text-xs font-medium text-muted-foreground">
+            {wide
+              ? t("Wider-area results — not nearby markets")
+              : hasLocationMatch
+                ? t("Matching markets in the selected district or market")
+                : t("Matching markets")}
+          </p>
+          {rows.slice(0, 12).map((row) => {
+            const converted = convertedModalPrice(row.modalPrice, row.unit, listingUnit);
+            const sourceUnit = normalizeSourceUnit(row.unit);
+            const isSelected = selectedId === row.id;
+            return (
+              <button
+                key={row.id}
+                type="button"
+                onClick={() => {
+                  setSelectedId(row.id);
+                  onSelect({
+                    row,
+                    convertedModal: converted,
+                    convertedUnit: converted === null ? null : listingUnit,
+                    sourceUnit,
+                  });
+                }}
+                className={`w-full rounded-lg border bg-card p-3 text-left ${
+                  isSelected ? "border-primary ring-1 ring-primary" : "hover:bg-pale/40"
+                }`}
+              >
+                <div className="flex items-start gap-2">
+                  <MapPin className="mt-0.5 size-4 shrink-0 text-primary" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <p className="font-semibold">{row.market}</p>
+                      {isSelected ? (
+                        <CheckCircle2 className="ml-auto size-4 text-primary" />
+                      ) : null}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {row.district ?? t("District unavailable")} · {row.state}
+                    </p>
+                    <p className="mt-1 text-sm">
+                      {row.commodity}
+                      {row.variety ? ` · ${row.variety}` : ""}
+                    </p>
+                    <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
+                      <span>
+                        {t("Min")}: <b>{mandiPrice(row.minPrice)}</b>
+                      </span>
+                      <span>
+                        {t("Max")}: <b>{mandiPrice(row.maxPrice)}</b>
+                      </span>
+                      <span>
+                        {t("Modal")}: <b>{mandiPrice(row.modalPrice)}</b>
+                      </span>
+                    </div>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      {t("Reporting date")}: {dateLabel(row.arrivalDate)} · {unitLabel(row.unit)}
+                    </p>
+                    {sourceUnit && converted !== null ? (
+                      <p className="mt-1 text-xs font-medium text-forest">
+                        {t("Converted modal reference")}: ₹
+                        {converted.toLocaleString("en-IN", { maximumFractionDigits: 2 })}/
+                        {t(listingUnit)}
+                      </p>
+                    ) : null}
+                    {!sourceUnit ? (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {t("Price unit not specified. Per-unit comparison is unavailable.")}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+          {selected ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={
+                selectedModal === null ||
+                !Number.isFinite(selectedModal) ||
+                selectedModal <= 0 ||
+                quantityInKg(Number(quantity), listingUnit) === null
+              }
+              onClick={() => {
+                if (
+                  selectedModal !== null &&
+                  Number.isFinite(selectedModal) &&
+                  selectedModal > 0
+                )
+                  onUseReference(selectedModal);
+              }}
+            >
+              {t("Use reference price")}
+            </Button>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}
 const BACKEND_CATEGORY_OPTIONS: { value: BackendProductCategory; label: string }[] = [
   { value: "VEGETABLE", label: "Vegetable" },
   { value: "FRUIT", label: "Fruit" },
@@ -397,6 +795,11 @@ export function ProduceDashboard() {
 
 export function AddProductPage() {
   const navigate = useNavigate();
+  const [selectedReference, setSelectedReference] =
+    useState<MarketReferenceSelection | null>(null);
+  const [referenceModalPrice, setReferenceModalPrice] = useState<number | null>(null);
+  const [autoReferenceActive, setAutoReferenceActive] = useState(false);
+  const [manualPriceEdited, setManualPriceEdited] = useState(false);
   const [f, setF] = useState({
     name: "",
     category: "VEGETABLE" as BackendProductCategory,
@@ -412,6 +815,53 @@ export function AddProductPage() {
   const [imageUploading, setImageUploading] = useState<File | null>(null);
   const [imageProgress, setImageProgress] = useState(0);
   const productImageInput = useRef<HTMLInputElement>(null);
+  const selectReference = useCallback((selection: MarketReferenceSelection | null) => {
+    setSelectedReference(selection);
+  }, []);
+  const applyReferencePrice = useCallback(
+    (modalPricePerQuintal: number) => {
+      const quantity = Number(f.stock);
+      const kg = quantityInKg(quantity, f.unit);
+      if (kg === null) {
+        toast.error(t("Enter a valid available quantity before using a reference price."));
+        return;
+      }
+      const total = referenceTotalPrice(modalPricePerQuintal, quantity, f.unit);
+      if (total === null) {
+        toast.error(t("The selected reference cannot be calculated for this unit."));
+        return;
+      }
+      setReferenceModalPrice(modalPricePerQuintal);
+      setAutoReferenceActive(true);
+      setManualPriceEdited(false);
+      setF((current) => ({ ...current, price: String(total) }));
+    },
+    [f.stock, f.unit],
+  );
+
+  useEffect(() => {
+    if (!autoReferenceActive || manualPriceEdited || referenceModalPrice === null) return;
+    const quantity = Number(f.stock);
+    const total = referenceTotalPrice(referenceModalPrice, quantity, f.unit);
+    if (total === null) {
+      setAutoReferenceActive(false);
+      setReferenceModalPrice(null);
+      setF((current) => ({ ...current, price: "" }));
+      toast.error(
+        f.unit === "PIECE"
+          ? t("Reference calculation supports KG, Quintal or Ton.")
+          : t("Enter a valid available quantity before using a reference price."),
+      );
+      return;
+    }
+    setF((current) => ({ ...current, price: String(total) }));
+  }, [autoReferenceActive, manualPriceEdited, referenceModalPrice, f.stock, f.unit]);
+
+  useEffect(() => {
+    setSelectedReference(null);
+    setReferenceModalPrice(null);
+    setAutoReferenceActive(false);
+  }, [f.name, f.location]);
 
   const publish = async () => {
     if (f.name.trim().length < 1) {
@@ -431,8 +881,17 @@ export function AddProductPage() {
       toast.error(t("Select a unit"));
       return;
     }
-    const price = Number(f.price);
-    if (!f.price || !Number.isFinite(price) || price <= 0) {
+    const enteredPrice = Number(f.price);
+    const price =
+      autoReferenceActive && !manualPriceEdited
+        ? perUnitPriceForListing(enteredPrice, Number(f.stock), f.unit)
+        : enteredPrice;
+    if (
+      !f.price ||
+      price === null ||
+      !Number.isFinite(price) ||
+      price <= 0
+    ) {
       toast.error(t("Enter a valid selling price"));
       return;
     }
@@ -598,15 +1057,67 @@ export function AddProductPage() {
                 </SelectContent>
               </Select>
             </div>
+            <MarketPriceReference
+              crop={f.name}
+              location={f.location}
+              listingUnit={f.unit}
+              quantity={f.stock}
+              onSelect={selectReference}
+              onUseReference={applyReferencePrice}
+            />
             <div>
-              <Label>{t("Your Selling Price")} (₹)</Label>
+              <Label>
+                {autoReferenceActive && !manualPriceEdited
+                  ? t("Your Selling Price (₹) — total for entered quantity")
+                  : `${t("Your Selling Price")} (₹)`}
+              </Label>
               <Input
                 className="mt-1.5"
                 type="number"
                 value={f.price}
-                onChange={(e) => setF({ ...f, price: e.target.value })}
+                onChange={(e) => {
+                  setManualPriceEdited(true);
+                  setAutoReferenceActive(false);
+                  setF({ ...f, price: e.target.value });
+                }}
                 placeholder="30"
               />
+              {selectedReference ? (
+                <div className="mt-2 rounded-lg border bg-pale/40 px-3 py-2 text-xs">
+                  <p className="font-medium text-forest">
+                    {t("Selected market reference")}: ₹
+                    {Number(selectedReference.row.modalPrice).toLocaleString("en-IN", {
+                      maximumFractionDigits: 2,
+                    })}
+                    /{t("QUINTAL")}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="mt-1 h-7 px-0 text-forest"
+                    onClick={() => {
+                      const modal = Number(selectedReference.row.modalPrice);
+                      if (Number.isFinite(modal) && modal > 0)
+                        applyReferencePrice(modal);
+                    }}
+                  >
+                    {t("Use reference price")}
+                  </Button>
+                </div>
+              ) : null}
+              {autoReferenceActive && !manualPriceEdited ? (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {t(
+                    "Reference total for entered quantity. Listing submission stores the per-unit price for compatibility.",
+                  )}
+                </p>
+              ) : null}
+              {manualPriceEdited && selectedReference ? (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {t("Manual selling price is preserved and remains per-unit.")}
+                </p>
+              ) : null}
             </div>
             <div>
               <Label>{t("Location")}</Label>
@@ -1302,21 +1813,118 @@ function Filter({
 /* ------------------------------------------------------------------ market prices */
 
 export function MarketPricesPage() {
+  const { lang } = useStore();
   const [q, setQ] = useState("");
-  const [cat, setCat] = useState("All");
   const [district, setDistrict] = useState("All");
   const [market, setMarket] = useState("All");
-  const [selected, setSelected] = useState(MARKET_PRICE_BOARD[0]!.product);
+  const [commodity, setCommodity] = useState("All");
+  const [variety, setVariety] = useState("All");
+  const [filters, setFilters] = useState<MandiFilters | null>(null);
+  const [latest, setLatest] = useState<MandiLatestUpdate | null>(null);
+  const [rows, setRows] = useState<MandiPrice[]>([]);
+  const [history, setHistory] = useState<MandiPrice[]>([]);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ page: 1, limit: 25, total: 0, totalPages: 0 });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
+  const dateLocale = lang === "mr" ? "mr-IN" : lang === "hi" ? "hi-IN" : "en-IN";
 
-  const rows = MARKET_PRICE_BOARD.filter(
-    (m) =>
-      m.product.toLowerCase().includes(q.toLowerCase()) &&
-      (cat === "All" || m.category === cat) &&
-      (district === "All" || m.district === district) &&
-      (market === "All" || m.market === market),
+  useEffect(() => {
+    void Promise.all([getMandiFilters(), getMandiLatestUpdate()])
+      .then(([filterData, latestData]) => {
+        setFilters(filterData);
+        setLatest(latestData);
+      })
+      .catch((caught) => {
+        setError(mandiErrorMessage(caught));
+      });
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(
+      () => {
+        void (async () => {
+          try {
+            setLoading(true);
+            setError("");
+            const params = new URLSearchParams({
+              state: "Maharashtra",
+              page: String(page),
+              limit: "25",
+              sortBy: "arrivalDate",
+            });
+            if (district !== "All") params.set("district", district);
+            if (market !== "All") params.set("market", market);
+            if (commodity !== "All") params.set("commodity", commodity);
+            if (variety !== "All") params.set("variety", variety);
+            if (q.trim()) params.set("commodity", q.trim());
+            const response = await getMandiPrices(params);
+            if (cancelled) return;
+            setRows(response.data);
+            setPagination(response.pagination);
+            setSelectedId(response.data[0]?.id ?? null);
+          } catch (caught) {
+            if (!cancelled) {
+              setRows([]);
+              setPagination({ page: 1, limit: 25, total: 0, totalPages: 0 });
+              setError(mandiErrorMessage(caught));
+            }
+          } finally {
+            if (!cancelled) setLoading(false);
+          }
+        })();
+      },
+      q.trim() ? 400 : 0,
+    );
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [district, market, commodity, variety, page, q, reloadKey]);
+
+  const selected = rows.find((row) => row.id === selectedId) ?? rows[0] ?? null;
+
+  useEffect(() => {
+    if (!selected) {
+      setHistory([]);
+      return;
+    }
+    let cancelled = false;
+    void getMandiPriceHistory(
+      selected.commodity,
+      selected.market,
+      selected.district ?? undefined,
+    )
+      .then((data) => {
+        if (!cancelled) setHistory(data);
+      })
+      .catch(() => {
+        if (!cancelled) setHistory([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selected]);
+
+  const chartData = useMemo(
+    () =>
+      history.map((row) => ({
+        date: formatLocalizedDateLabel(row.arrivalDate),
+        modal: row.modalPrice === null ? null : Number(row.modalPrice),
+      })),
+    [history],
   );
-  const districts = [...new Set(MARKET_PRICE_BOARD.map((m) => m.district))];
-  const top = [...MARKET_PRICE_BOARD].sort((a, b) => b.change - a.change)[0]!;
+  const dateLabel = (value: string | null) =>
+    value
+      ? new Date(value).toLocaleDateString(dateLocale, {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+        })
+      : t("Not available");
 
   return (
     <>
@@ -1329,59 +1937,98 @@ export function MarketPricesPage() {
         <StatCard
           icon={Store}
           label={t("Markets Tracked")}
-          value={new Set(MARKET_PRICE_BOARD.map((m) => m.market)).size}
+          value={filters?.markets.length ?? 0}
         />
         <StatCard
           icon={Leaf}
           label={t("Products Tracked")}
-          value={MARKET_PRICE_BOARD.length}
+          value={filters?.commodities.length ?? 0}
           tone="forest"
         />
         <StatCard
           icon={TrendingUp}
-          label={t("Prices Updated Today")}
-          value={MARKET_PRICE_BOARD.length}
+          label={t("Reported Records")}
+          value={pagination.total}
           tone="harvest"
         />
         <StatCard
           icon={IndianRupee}
-          label={t("Highest Price Increase")}
-          value={`${t(top.product)} +${top.change}%`}
+          label={t("Latest Reporting Date")}
+          value={
+            latest?.latestMaharashtraReportingDate
+              ? dateLabel(latest.latestMaharashtraReportingDate)
+              : t("Not available")
+          }
           tone="forest"
         />
       </div>
 
       <Card className="mt-4 gap-0 p-4">
-        <div className="grid gap-3 lg:grid-cols-[1fr_auto_auto_auto]">
+        <div className="grid gap-3 lg:grid-cols-[1fr_auto_auto_auto_auto]">
           <div className="relative">
             <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setPage(1);
+              }}
               placeholder={t("Search crop or vegetable...")}
               className="pl-9"
             />
           </div>
           <Filter
-            label={t("Category")}
-            value={cat}
-            onChange={setCat}
-            options={["All", "Vegetable", "Fruit", "Grain", "Pulse", "Commercial Crop", "Other"]}
-          />
-          <Filter
             label={t("District")}
             value={district}
-            onChange={setDistrict}
-            options={["All", ...districts]}
+            onChange={(value) => {
+              setDistrict(value);
+              setPage(1);
+            }}
+            options={["All", ...(filters?.districts ?? [])]}
           />
           <Filter
             label={t("Market")}
             value={market}
-            onChange={setMarket}
-            options={["All", "Solapur Mandi", "Lasalgaon Mandi", "Nashik Mandi", "Pune Mandi"]}
+            onChange={(value) => {
+              setMarket(value);
+              setPage(1);
+            }}
+            options={["All", ...(filters?.markets ?? [])]}
+          />
+          <Filter
+            label={t("Crop")}
+            value={commodity}
+            onChange={(value) => {
+              setCommodity(value);
+              setPage(1);
+            }}
+            options={["All", ...(filters?.commodities ?? [])]}
+          />
+          <Filter
+            label={t("Variety")}
+            value={variety}
+            onChange={(value) => {
+              setVariety(value);
+              setPage(1);
+            }}
+            options={["All", ...(filters?.varieties ?? [])]}
           />
         </div>
       </Card>
+
+      {error ? (
+        <Card className="mt-4 p-5">
+          <p className="font-semibold text-destructive">{t("Mandi data unavailable")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{error}</p>
+          <Button
+            className="mt-3"
+            variant="outline"
+            onClick={() => setReloadKey((value) => value + 1)}
+          >
+            {t("Try again")}
+          </Button>
+        </Card>
+      ) : null}
 
       <div className="mt-4 grid gap-4 lg:grid-cols-3">
         <SectionCard
@@ -1389,63 +2036,113 @@ export function MarketPricesPage() {
           desc={t("Select a row to see its 7 day price trend.")}
           className="lg:col-span-2"
         >
+          {loading ? (
+            <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" /> {t("Loading mandi prices...")}
+            </div>
+          ) : rows.length === 0 ? (
+            <EmptyState
+              icon={TrendingUp}
+              title={t("No mandi price records are currently available for these filters.")}
+              desc={t("Try another district, market, crop or variety.")}
+            />
+          ) : (
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>{t("Product")}</TableHead>
-                  <TableHead>{t("Market")}</TableHead>
-                  <TableHead>{t("District")}</TableHead>
+                  <TableHead>{t("Crop / variety")}</TableHead>
+                  <TableHead>{t("Market / district")}</TableHead>
                   <TableHead>{t("Min Price")}</TableHead>
                   <TableHead>{t("Max Price")}</TableHead>
-                  <TableHead>{t("Average Price")}</TableHead>
-                  <TableHead>{t("Unit")}</TableHead>
-                  <TableHead>{t("Today's Change")}</TableHead>
-                  <TableHead>{t("Last Updated")}</TableHead>
+                  <TableHead>{t("Modal price")}</TableHead>
+                  <TableHead>{t("Reporting date")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {rows.map((m) => (
                   <TableRow
                     key={m.id}
-                    onClick={() => setSelected(m.product)}
-                    className={`cursor-pointer ${selected === m.product ? "bg-pale/60" : ""}`}
+                    onClick={() => setSelectedId(m.id)}
+                    className={`cursor-pointer ${selectedId === m.id ? "bg-pale/60" : ""}`}
                   >
-                    <TableCell className="font-medium">{t(m.product)}</TableCell>
-                    <TableCell className="text-muted-foreground">{t(m.market)}</TableCell>
-                    <TableCell className="text-muted-foreground">{t(m.district)}</TableCell>
-                    <TableCell>{inr(m.min)}</TableCell>
-                    <TableCell>{inr(m.max)}</TableCell>
-                    <TableCell className="font-semibold text-forest">{inr(m.avg)}</TableCell>
-                    <TableCell>{t(m.unit)}</TableCell>
-                    <TableCell>
-                      <TrendBadge trend={trendOf(m.change)} change={m.change} />
+                    <TableCell className="font-medium">
+                      {t(m.commodity)}
+                      {m.variety ? (
+                        <span className="block text-xs text-muted-foreground">{t(m.variety)}</span>
+                      ) : null}
                     </TableCell>
-                    <TableCell className="text-muted-foreground">{formatLocalizedDateLabel(m.updated)}</TableCell>
+                    <TableCell>
+                      {t(m.market)}
+                      <span className="block text-xs text-muted-foreground">
+                        {m.district ? t(m.district) : t("District unavailable")}
+                      </span>
+                    </TableCell>
+                    <TableCell>{mandiPrice(m.minPrice)}</TableCell>
+                    <TableCell>{mandiPrice(m.maxPrice)}</TableCell>
+                    <TableCell className="font-semibold text-forest">
+                      {mandiPrice(m.modalPrice)}
+                    </TableCell>
+                    <TableCell>
+                      {dateLabel(m.arrivalDate)}
+                      <span className="block text-xs text-muted-foreground">
+                        {m.unit ? t(m.unit) : t("Unit not specified")}
+                      </span>
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
           </div>
+          )}
+          {pagination.totalPages > 1 ? (
+            <div className="flex items-center justify-between border-t p-4 text-sm">
+              <span>
+                {t("Page")} {pagination.page} {t("out of")} {pagination.totalPages}
+              </span>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={page <= 1}
+                  onClick={() => setPage((value) => value - 1)}
+                >
+                  {t("Previous")}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={page >= pagination.totalPages}
+                  onClick={() => setPage((value) => value + 1)}
+                >
+                  {t("Next")}
+                </Button>
+              </div>
+            </div>
+          ) : null}
         </SectionCard>
 
-        <SectionCard title={`${t("Price Trend")} — ${t(selected)}`}>
+        <SectionCard title={`${t("Price Trend")} — ${t(selected?.commodity ?? "")}`}>
           <ResponsiveContainer width="100%" height={240}>
-            <LineChart data={PRICE_HISTORY[selected] ?? []}>
+            <LineChart data={chartData}>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.06)" />
-              <XAxis dataKey="day" fontSize={12} />
+              <XAxis dataKey="date" fontSize={12} />
               <YAxis fontSize={12} domain={["auto", "auto"]} />
               <Tooltip />
               <Line
                 type="monotone"
-                dataKey="price"
+                dataKey="modal"
                 stroke="#2E7D32"
                 strokeWidth={2}
-                name={t("Average Price")}
+                name={t("Modal price")}
               />
             </LineChart>
           </ResponsiveContainer>
-          <Link to="/app/$" params={{ _splat: "seller/add-product" }} search={{ use: selected }}>
+          <Link
+            to="/app/$"
+            params={{ _splat: "seller/add-product" }}
+            search={{ use: selected?.commodity ?? "" }}
+          >
             <Button className="mt-3 w-full">{t("Use Market Price")}</Button>
           </Link>
           <p className="mt-2 text-center text-xs text-muted-foreground">

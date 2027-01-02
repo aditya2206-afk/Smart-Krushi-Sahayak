@@ -580,6 +580,7 @@ function MarketplaceContactDialog({
   product: BackendProduct | null;
   onClose: () => void;
 }) {
+  const navigate = useNavigate();
   if (!product) return null;
   return (
     <Dialog open onOpenChange={onClose}>
@@ -589,7 +590,7 @@ function MarketplaceContactDialog({
             {t("Contact Seller")} — {sellerDisplayName(product.seller)}
           </DialogTitle>
           <DialogDescription>
-            {t("Seller enquiries and messaging arrive in a future module.")}
+            {t("Start a private live conversation about this produce listing.")}
           </DialogDescription>
         </DialogHeader>
         <dl className="grid grid-cols-2 gap-3 text-sm">
@@ -599,6 +600,17 @@ function MarketplaceContactDialog({
           <Row label={t("Price Per Unit")} value={unitPrice(product.price, product.unit)} />
         </dl>
         <DialogFooter>
+          <Button
+            onClick={() => {
+              navigate({
+                to: "/app/$",
+                params: { _splat: `buyer/chat/${product.id}` },
+              });
+              onClose();
+            }}
+          >
+            {t("Start Chat")}
+          </Button>
           <Button variant="outline" onClick={onClose}>
             {t("Close")}
           </Button>

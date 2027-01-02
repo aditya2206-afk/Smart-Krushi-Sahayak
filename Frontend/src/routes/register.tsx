@@ -1,10 +1,19 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 import { useCallback, useRef, useState } from "react";
-import { ArrowLeft, CheckCircle2, ShoppingBag, Store, UserCog, Wheat } from "lucide-react";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  CircleAlert,
+  ShoppingBag,
+  Store,
+  UserCog,
+  Wheat,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -50,6 +59,7 @@ function FarmerSelect({
   error,
   onValueChange,
   onBlur,
+  className,
 }: {
   id: string;
   value: string;
@@ -58,6 +68,7 @@ function FarmerSelect({
   error: string;
   onValueChange: (value: string) => void;
   onBlur: () => void;
+  className?: string;
 }) {
   return (
     <Select value={value} onValueChange={onValueChange}>
@@ -65,7 +76,7 @@ function FarmerSelect({
         id={id}
         aria-invalid={Boolean(error)}
         onBlur={onBlur}
-        className={`farmer-select-trigger h-10 w-full border bg-background px-3 text-sm ${error ? "border-destructive" : ""}`}
+        className={`farmer-select-trigger h-10 w-full border bg-background px-3 text-sm ${error ? "border-destructive" : ""} ${className ?? ""}`}
       >
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
@@ -223,18 +234,67 @@ function Field({
   required?: boolean;
   children: React.ReactNode;
 }) {
-  const enhanceElement = (element: React.ReactNode): React.ReactNode => {
+  const renderElement = (element: React.ReactNode): React.ReactNode => {
     if (!React.isValidElement<{ className?: string }>(element)) return element;
-    return React.cloneElement(element, {
-      className: `${element.props.className ?? ""}${error ? " border border-destructive" : ""}`,
+    const props = element.props as {
+      className?: string;
+      type?: string;
+    };
+    const passwordInput = element.type === PasswordInput;
+    const nativeSelect = element.type === "select";
+    const farmerSelect = element.type === FarmerSelect;
+    const nativeInput = element.type === "input";
+    const textarea = element.type === "textarea";
+    const needsRightPadding = nativeInput || nativeSelect || textarea || farmerSelect;
+    const feedbackClass =
+      error
+        ? "border-destructive"
+        : success
+          ? "border-green-600"
+          : "";
+    const paddingClass =
+      passwordInput
+        ? ""
+        : needsRightPadding
+          ? nativeSelect || farmerSelect
+            ? "pr-10"
+            : "pr-8"
+          : "";
+    const enhanced = React.cloneElement(element, {
+      className: `${props.className ?? ""} ${feedbackClass} ${paddingClass}`.trim(),
+      ...(passwordInput
+        ? {
+            success,
+            invalid: Boolean(error),
+          }
+        : {}),
     });
+    const iconRight = passwordInput || nativeSelect || farmerSelect ? "right-2.25" : "right-2";
+    const iconTop = textarea ? "top-2.5" : "top-1/2 -translate-y-1/2";
+    return (
+      <div className="relative">
+        {enhanced}
+        {error ? (
+          <CircleAlert
+            aria-hidden="true"
+            className={`absolute ${iconRight} ${iconTop} size-4 text-destructive`}
+          />
+        ) : success ? (
+          <CheckCircle2
+            aria-hidden="true"
+            className={`absolute ${iconRight} ${iconTop} size-4 text-green-600`}
+          />
+        ) : null}
+      </div>
+    );
   };
-  const enhancedChildren = React.isValidElement(children) && children.type === React.Fragment
-    ? React.Children.map(
-        (children.props as { children?: React.ReactNode }).children,
-        enhanceElement,
-      )
-    : enhanceElement(children);
+  const enhancedChildren =
+    React.isValidElement(children) && children.type === React.Fragment
+      ? React.Children.map(
+          (children.props as { children?: React.ReactNode }).children,
+          renderElement,
+        )
+      : renderElement(children);
   return (
     <div className="relative">
       <Label className="text-sm">
@@ -242,7 +302,6 @@ function Field({
       </Label>
       <div className="mt-1.5">{enhancedChildren}</div>
       {error ? <p className="mt-1 text-xs text-destructive">{error}</p> : null}
-      {!error && success ? <p className="mt-1 text-xs text-green-600">✓ Looks good</p> : null}
     </div>
   );
 }
@@ -642,11 +701,11 @@ function AuthRegisterForm({
               <Input id="email" aria-invalid={Boolean(visibleError("email"))} type="email" autoComplete="email" required maxLength={255} value={email} onInput={() => touch("email")} onBlur={() => touch("email")} onChange={(e) => setEmail(e.target.value)} />
             </Field>
             <Field label={t("Password")} required error={visibleError("password")} success={valid("password")}>
-              <Input id="password" aria-invalid={Boolean(visibleError("password"))} type="password" autoComplete="new-password" required minLength={8} maxLength={64} value={password} onInput={() => touch("password")} onBlur={() => touch("password")} onChange={(e) => setPassword(e.target.value)} />
+              <PasswordInput id="password" aria-invalid={Boolean(visibleError("password"))} success={valid("password")} invalid={Boolean(visibleError("password"))} autoComplete="new-password" required minLength={8} maxLength={64} value={password} onInput={() => touch("password")} onBlur={() => touch("password")} onChange={(e) => setPassword(e.target.value)} />
               <p className="mt-1 text-xs text-muted-foreground">{password.length >= 8 ? "✓" : "○"} At least 8 characters</p>
             </Field>
             <Field label={t("Confirm Password")} required error={visibleError("confirm")} success={valid("confirm")}>
-              <Input id="confirm" aria-invalid={Boolean(visibleError("confirm"))} type="password" autoComplete="new-password" required minLength={8} maxLength={64} value={confirm} onInput={() => touch("confirm")} onBlur={() => touch("confirm")} onChange={(e) => setConfirm(e.target.value)} />
+              <PasswordInput confirm id="confirm" aria-invalid={Boolean(visibleError("confirm"))} success={valid("confirm")} invalid={Boolean(visibleError("confirm"))} autoComplete="new-password" required minLength={8} maxLength={64} value={confirm} onInput={() => touch("confirm")} onBlur={() => touch("confirm")} onChange={(e) => setConfirm(e.target.value)} />
             </Field>
           </>
           ) : null}

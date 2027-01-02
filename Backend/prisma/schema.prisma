@@ -92,6 +92,11 @@ enum ChatMessageType {
   IMAGE
 }
 
+enum ChatConversationType {
+  FARMER_OFFICER
+  BUYER_SELLER
+}
+
 model User {
   id        Int      @id @default(autoincrement())
   name      String
@@ -119,6 +124,8 @@ model User {
   modifiedGovernmentSchemes GovernmentScheme[] @relation("GovernmentSchemeModifier")
   farmerConversations ChatConversation[] @relation("FarmerConversations")
   officerConversations ChatConversation[] @relation("OfficerConversations")
+  buyerConversations ChatConversation[] @relation("BuyerConversations")
+  sellerConversations ChatConversation[] @relation("SellerConversations")
   sentChatMessages ChatMessage[] @relation("SentChatMessages")
   uploadedChatAttachments ChatAttachment[] @relation("UploadedChatAttachments")
 }
@@ -252,6 +259,7 @@ model ProduceListing {
   updatedAt   DateTime       @updatedAt
 
   orderItems OrderItem[]
+  chatConversations ChatConversation[] @relation("ListingConversations")
 
   @@index([sellerId])
   @@index([status])
@@ -350,10 +358,17 @@ model MediaAsset {
 
 model ChatConversation {
   id            Int      @id @default(autoincrement())
-  farmerId      Int
-  farmer        User     @relation("FarmerConversations", fields: [farmerId], references: [id], onDelete: Cascade)
-  officerId     Int
-  officer       User     @relation("OfficerConversations", fields: [officerId], references: [id], onDelete: Cascade)
+  type          ChatConversationType @default(FARMER_OFFICER)
+  farmerId      Int?
+  farmer        User?    @relation("FarmerConversations", fields: [farmerId], references: [id], onDelete: Cascade)
+  officerId     Int?
+  officer       User?    @relation("OfficerConversations", fields: [officerId], references: [id], onDelete: Cascade)
+  buyerId       Int?
+  buyer         User?    @relation("BuyerConversations", fields: [buyerId], references: [id], onDelete: Cascade)
+  sellerId      Int?
+  seller        User?    @relation("SellerConversations", fields: [sellerId], references: [id], onDelete: Cascade)
+  productId     Int?
+  product       ProduceListing? @relation("ListingConversations", fields: [productId], references: [id], onDelete: Cascade)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
   lastMessageAt DateTime?
@@ -361,8 +376,12 @@ model ChatConversation {
   attachments   ChatAttachment[]
 
   @@unique([farmerId, officerId])
+  @@unique([buyerId, sellerId, productId])
   @@index([farmerId, lastMessageAt])
   @@index([officerId, lastMessageAt])
+  @@index([buyerId, lastMessageAt])
+  @@index([sellerId, lastMessageAt])
+  @@index([productId])
 }
 
 model ChatMessage {

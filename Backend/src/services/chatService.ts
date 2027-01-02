@@ -85,28 +85,108 @@ export async function createOrGetConversation(farmerId: number, officerId: numbe
   });
 }
 
+export async function createOrGetMarketplaceConversation(buyerId: number, productId: number) {
+  const product = await prisma.produceListing.findFirst({
+    where: {
+      id: productId,
+      status: "ACTIVE",
+      seller: { role: "SELLER", isActive: true },
+    },
+    select: { id: true, sellerId: true },
+  });
+  if (!product) throw new AppError("The selected produce listing is not available.", 404);
+  return prisma.chatConversation.upsert({
+    where: {
+      buyerId_sellerId_productId: {
+        buyerId,
+        sellerId: product.sellerId,
+        productId,
+      },
+    },
+    create: {
+      type: "BUYER_SELLER",
+      buyerId,
+      sellerId: product.sellerId,
+      productId,
+    },
+    update: {},
+    include: {
+      buyer: { select: { id: true, name: true } },
+      seller: {
+        select: {
+          id: true,
+          name: true,
+          sellerProfile: { select: { businessName: true, district: true, state: true } },
+        },
+      },
+      product: { select: { id: true, name: true, sellerId: true } },
+    },
+  });
+}
+
 export async function verifyConversationMembership(
   conversationId: number,
   userId: number,
-): Promise<{ farmerId: number; officerId: number }> {
+): Promise<
+  | { farmerId: number; officerId: number; buyerId: null; sellerId: null; productId: null }
+  | { farmerId: null; officerId: null; buyerId: number; sellerId: number; productId: number }
+> {
   const conversation = await prisma.chatConversation.findFirst({
-    where: { id: conversationId, OR: [{ farmerId: userId }, { officerId: userId }] },
-    select: { farmerId: true, officerId: true },
+    where: {
+      id: conversationId,
+      OR: [
+        { farmerId: userId },
+        { officerId: userId },
+        { buyerId: userId },
+        { sellerId: userId },
+      ],
+    },
+    select: {
+      farmerId: true,
+      officerId: true,
+      buyerId: true,
+      sellerId: true,
+      productId: true,
+    },
   });
   if (!conversation) throw new AppError("Conversation not found.", 404);
-  return conversation;
+  if (conversation.buyerId && conversation.sellerId && conversation.productId) {
+    return {
+      farmerId: null,
+      officerId: null,
+      buyerId: conversation.buyerId,
+      sellerId: conversation.sellerId,
+      productId: conversation.productId,
+    };
+  }
+  if (conversation.farmerId && conversation.officerId) {
+    return {
+      farmerId: conversation.farmerId,
+      officerId: conversation.officerId,
+      buyerId: null,
+      sellerId: null,
+      productId: null,
+    };
+  }
+  throw new AppError("Conversation participants are invalid.", 409);
 }
 
 export async function getConversationParticipantIds(conversationId: number) {
   const conversation = await prisma.chatConversation.findUnique({
     where: { id: conversationId },
-    select: { farmerId: true, officerId: true },
+    select: { farmerId: true, officerId: true, buyerId: true, sellerId: true, productId: true },
   });
   if (!conversation) throw new AppError("Conversation not found.", 404);
   return conversation;
 }
 
-export async function getMyConversations(userId: number, role: "FARMER" | "OFFICER") {
+export async function getMyConversations(
+  userId: number,
+  role: "FARMER" | "OFFICER" | "BUYER" | "SELLER",
+) {
+  if (role === "BUYER" || role === "SELLER") {
+    return getMarketplaceConversations(userId, role);
+  }
   const conversations = await prisma.chatConversation.findMany({
     where: role === "FARMER" ? { farmerId: userId } : { officerId: userId },
     orderBy: [{ lastMessageAt: "desc" }, { updatedAt: "desc" }],
@@ -162,6 +242,71 @@ export async function getMyConversations(userId: number, role: "FARMER" | "OFFIC
     officerId: conversation.officerId,
     farmer: conversation.farmer,
     officer: conversation.officer,
+    lastMessageAt: conversation.lastMessageAt,
+    updatedAt: conversation.updatedAt,
+    unread: unreadByConversation.get(conversation.id) ?? 0,
+    latestMessage: conversation.messages[0] ?? null,
+  }));
+}
+
+export async function getMarketplaceConversations(
+  userId: number,
+  role: "BUYER" | "SELLER",
+) {
+  const conversations = await prisma.chatConversation.findMany({
+    where: {
+      type: "BUYER_SELLER",
+      ...(role === "BUYER" ? { buyerId: userId } : { sellerId: userId }),
+    },
+    orderBy: [{ lastMessageAt: "desc" }, { updatedAt: "desc" }],
+    include: {
+      buyer: { select: { id: true, name: true } },
+      seller: {
+        select: {
+          id: true,
+          name: true,
+          sellerProfile: { select: { businessName: true, district: true, state: true } },
+        },
+      },
+      product: { select: { id: true, name: true, sellerId: true } },
+      messages: {
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: {
+          id: true,
+          content: true,
+          type: true,
+          createdAt: true,
+          senderId: true,
+          attachment: { select: { secureUrl: true } },
+        },
+      },
+    },
+  });
+  const ids = conversations.map((conversation) => conversation.id);
+  const unread = ids.length
+    ? await prisma.chatMessage.groupBy({
+        by: ["conversationId"],
+        where: {
+          conversationId: { in: ids },
+          isRead: false,
+          senderId: { not: userId },
+        },
+        _count: { _all: true },
+      })
+    : [];
+  const unreadByConversation = new Map(
+    unread.map((row) => [row.conversationId, row._count._all]),
+  );
+  return conversations.map((conversation) => ({
+    id: conversation.id,
+    type: conversation.type,
+    buyerId: conversation.buyerId,
+    sellerId: conversation.sellerId,
+    productId: conversation.productId,
+    buyer: conversation.buyer,
+    seller: conversation.seller,
+    product: conversation.product,
     lastMessageAt: conversation.lastMessageAt,
     updatedAt: conversation.updatedAt,
     unread: unreadByConversation.get(conversation.id) ?? 0,
@@ -413,7 +558,12 @@ export async function getUnreadCount(userId: number) {
       isRead: false,
       senderId: { not: userId },
       conversation: {
-        OR: [{ farmerId: userId }, { officerId: userId }],
+        OR: [
+          { farmerId: userId },
+          { officerId: userId },
+          { buyerId: userId },
+          { sellerId: userId },
+        ],
       },
     },
   });
