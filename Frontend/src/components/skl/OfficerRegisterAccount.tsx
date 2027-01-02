@@ -1,5 +1,6 @@
 import { t } from "@/lib/skl/i18n";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { FormField } from "@/components/skl/OfficerRegisterForm";
 import { useState } from "react";
 
@@ -47,21 +48,21 @@ export function OfficerRegisterFields(props: {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <h2 className="text-base font-semibold sm:col-span-2">{t("Step 1 — Account Details")}</h2>
-      <FormField label={t("Full Name")} required error={show("name")} success={valid("name")}>
+      <FormField label={t("Full Name")} required error={show("name")} success={Boolean(valid("name"))}>
         <Input id="name" aria-invalid={Boolean(show("name"))} required maxLength={100} value={props.name} onInput={() => touch("name")} onBlur={() => touch("name")} onChange={(e) => props.setName(e.target.value)} placeholder="Dr. Anita Deshmukh" />
       </FormField>
-      <FormField label={t("Email")} required error={show("email")} success={valid("email")}>
+      <FormField label={t("Email")} required error={show("email")} success={Boolean(valid("email"))}>
         <Input id="email" aria-invalid={Boolean(show("email"))} type="email" required maxLength={255} value={props.email} onInput={() => touch("email")} onBlur={() => touch("email")} onChange={(e) => props.setEmail(e.target.value)} placeholder="officer@example.com" />
       </FormField>
-      <FormField label={t("Phone Number")} required error={show("phone")} success={valid("phone")}>
+      <FormField label={t("Phone Number")} required error={show("phone")} success={Boolean(valid("phone"))}>
         <Input id="phone" aria-invalid={Boolean(show("phone"))} required inputMode="numeric" maxLength={10} value={props.phone} onInput={() => touch("phone")} onBlur={() => touch("phone")} onChange={(e) => props.setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} placeholder="9876543210" />
       </FormField>
-      <FormField label={t("Password")} required error={show("password")} success={valid("password")}>
-        <Input id="password" aria-invalid={Boolean(show("password"))} type="password" required minLength={8} maxLength={64} value={props.password} onInput={() => touch("password")} onBlur={() => touch("password")} onChange={(e) => props.setPassword(e.target.value)} />
+      <FormField label={t("Password")} required error={show("password")} success={Boolean(valid("password"))}>
+        <PasswordInput id="password" aria-invalid={Boolean(show("password"))} success={Boolean(valid("password"))} invalid={Boolean(show("password"))} required minLength={8} maxLength={64} value={props.password} onInput={() => touch("password")} onBlur={() => touch("password")} onChange={(e) => props.setPassword(e.target.value)} />
         <p className="mt-1 text-xs text-muted-foreground">{props.password.length >= 8 ? "✓" : "○"} At least 8 characters</p>
       </FormField>
-      <FormField label={t("Confirm Password")} required error={show("confirm")} success={valid("confirm")}>
-        <Input id="confirm" aria-invalid={Boolean(show("confirm"))} type="password" required minLength={8} maxLength={64} value={props.confirm} onInput={() => touch("confirm")} onBlur={() => touch("confirm")} onChange={(e) => props.setConfirm(e.target.value)} />
+      <FormField label={t("Confirm Password")} required error={show("confirm")} success={Boolean(valid("confirm"))}>
+        <PasswordInput confirm id="confirm" aria-invalid={Boolean(show("confirm"))} success={Boolean(valid("confirm"))} invalid={Boolean(show("confirm"))} required minLength={8} maxLength={64} value={props.confirm} onInput={() => touch("confirm")} onBlur={() => touch("confirm")} onChange={(e) => props.setConfirm(e.target.value)} />
       </FormField>
     </div>
   );
