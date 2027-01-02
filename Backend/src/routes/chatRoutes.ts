@@ -5,6 +5,7 @@ import { requireVerifiedOfficer } from "../middleware/officerVerificationMiddlew
 import { uploadSingle } from "../controllers/mediaController.js";
 import {
   createConversation,
+  createMarketplaceConversation,
   listConversations,
   listMessages,
   listVerifiedOfficers,
@@ -19,27 +20,28 @@ router.use(authenticate);
 
 router.get("/officers", authorizeRoles("FARMER"), listVerifiedOfficers);
 router.post("/conversations", authorizeRoles("FARMER"), createConversation);
-router.get("/conversations", authorizeRoles("FARMER", "OFFICER"), listConversations);
-router.get("/conversations/:id/messages", authorizeRoles("FARMER", "OFFICER"), listMessages);
+router.post("/marketplace/conversations", authorizeRoles("BUYER"), createMarketplaceConversation);
+router.get("/conversations", authorizeRoles("FARMER", "OFFICER", "BUYER", "SELLER"), listConversations);
+router.get("/conversations/:id/messages", authorizeRoles("FARMER", "OFFICER", "BUYER", "SELLER"), listMessages);
 router.post(
   "/conversations/:id/messages",
-  authorizeRoles("FARMER", "OFFICER"),
+  authorizeRoles("FARMER", "OFFICER", "BUYER", "SELLER"),
   requireVerifiedOfficer,
   sendMessage,
 );
 router.post(
   "/conversations/:id/attachments",
-  authorizeRoles("FARMER", "OFFICER"),
+  authorizeRoles("FARMER", "OFFICER", "BUYER", "SELLER"),
   requireVerifiedOfficer,
   uploadSingle,
   uploadAttachment,
 );
 router.patch(
   "/conversations/:id/read",
-  authorizeRoles("FARMER", "OFFICER"),
+  authorizeRoles("FARMER", "OFFICER", "BUYER", "SELLER"),
   requireVerifiedOfficer,
   markRead,
 );
-router.get("/unread", authorizeRoles("FARMER", "OFFICER"), unread);
+router.get("/unread", authorizeRoles("FARMER", "OFFICER", "BUYER", "SELLER"), unread);
 
 export default router;

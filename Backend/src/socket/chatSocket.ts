@@ -100,9 +100,14 @@ export function initChatSocket(httpServer: HttpServer): Server {
           clientRequestId: data.clientRequestId,
         });
         const participants = await getConversationParticipantIds(conversationId);
-        const recipientId = participants.farmerId === userId
-          ? participants.officerId
-          : participants.farmerId;
+        const recipientId =
+          participants.buyerId && participants.sellerId
+            ? participants.buyerId === userId
+              ? participants.sellerId
+              : participants.buyerId
+            : participants.farmerId === userId
+              ? participants.officerId
+              : participants.farmerId;
         io.to(room(conversationId)).emit("message:new", message);
         io.to(`user:${recipientId}`).emit("unread:update", { conversationId, increment: 1 });
         ack?.({ success: true, message, tempId: data.tempId });

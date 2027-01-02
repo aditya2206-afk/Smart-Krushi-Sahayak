@@ -23,6 +23,7 @@ import {
   WeatherPage,
 } from "@/pages/shared";
 import { ProfilePage } from "@/pages/ProfilePage";
+import { MarketplaceChatPage } from "@/pages/MarketplaceChat";
 import {
   DiseasesPage,
   OfficerCropsPage,
@@ -43,8 +44,8 @@ import { AdminRealQueriesPage } from "@/pages/admin/AdminRealQueries";
 import {
   AddProductPage,
   EarningsPage,
-  EnquiriesPage,
   InventoryPage,
+  MarketPricesPage,
   MyBuyersPage,
   ProduceDashboard,
   ProduceOrdersPage,
@@ -108,7 +109,8 @@ export const Route = createFileRoute("/app/$")({
 
 function AppSplat() {
   const { _splat } = Route.useParams();
-  const { tab } = Route.useSearch();
+  const search = Route.useSearch();
+  const { tab } = search;
   const { role, authUser, authChecked, authStatus, refreshSession } = useStore();
   const path = (_splat ?? "").replace(/^\/+|\/+$/g, "");
 
@@ -166,6 +168,25 @@ function AppSplat() {
     if (locked && !allowedWhileLocked) {
       return <Navigate to="/app/$" params={{ _splat: "officer/verification-status" }} />;
     }
+  }
+  if (role === "seller" && page === "inventory") {
+    return (
+      <Navigate
+        to="/app/$"
+        params={{ _splat: "seller/listings" }}
+        search={search.filter ? { filter: search.filter } : {}}
+        replace
+      />
+    );
+  }
+  if (role === "seller" && page === "enquiries") {
+    return (
+      <Navigate
+        to="/app/$"
+        params={{ _splat: "seller/chat" }}
+        replace
+      />
+    );
   }
   const activeRole = role as Role;
   // The combined Crop Help page keeps its selected view in the ?tab= search param.
@@ -232,12 +253,11 @@ function renderPage(role: Role, page: string, sub?: string, cropHelpTab: CropHel
       case "add-product":
         return <AddProductPage />;
       case "listings":
-      case "inventory":
         return <InventoryPage />;
+      case "chat":
+        return <MarketplaceChatPage as="seller" />;
       case "orders":
         return <ProduceOrdersPage />;
-      case "enquiries":
-        return <EnquiriesPage />;
       case "buyers":
         return <MyBuyersPage />;
       case "analytics":
@@ -245,7 +265,7 @@ function renderPage(role: Role, page: string, sub?: string, cropHelpTab: CropHel
       case "reviews":
         return <ReviewsPage />;
       case "market-prices":
-        return <BuyerMarketPricesPage />;
+        return <MarketPricesPage />;
       default:
         return <ProduceDashboard />;
     }
@@ -265,6 +285,14 @@ function renderPage(role: Role, page: string, sub?: string, cropHelpTab: CropHel
         return sub ? <BuyerSellerDetail sellerId={sub} /> : <BuyerSellersPage />;
       case "messages":
         return <BuyerMessagesPage />;
+      case "chat": {
+        const startProductId = sub ? Number(sub) : undefined;
+        return startProductId ? (
+          <MarketplaceChatPage as="buyer" startProductId={startProductId} />
+        ) : (
+          <MarketplaceChatPage as="buyer" />
+        );
+      }
       default:
         return <BuyerDashboard />;
     }

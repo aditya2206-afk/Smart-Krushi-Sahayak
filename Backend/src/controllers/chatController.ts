@@ -3,6 +3,7 @@ import type { AuthRequest } from "../middleware/authMiddleware.js";
 import type { ChatMessageType } from "../generated/prisma/client.js";
 import {
   createOrGetConversation,
+  createOrGetMarketplaceConversation,
   getConversationMessages,
   getMyConversations,
   getUnreadCount,
@@ -46,7 +47,23 @@ export async function createConversation(req: AuthRequest, res: Response): Promi
       res.status(400).json({ success: false, message: "A valid officerId is required." });
       return;
     }
+
     const conversation = await createOrGetConversation(req.user.userId, officerId);
+    res.status(201).json({ success: true, conversation });
+  } catch (error) {
+    handleError(res, error);
+  }
+}
+
+export async function createMarketplaceConversation(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    if (!req.user) return;
+    const productId = Number(req.body?.productId);
+    if (!Number.isInteger(productId) || productId <= 0) {
+      res.status(400).json({ success: false, message: "A valid productId is required." });
+      return;
+    }
+    const conversation = await createOrGetMarketplaceConversation(req.user.userId, productId);
     res.status(201).json({ success: true, conversation });
   } catch (error) {
     handleError(res, error);
@@ -57,7 +74,7 @@ export async function listConversations(req: AuthRequest, res: Response): Promis
   try {
     if (!req.user) return;
     const role = req.user.role;
-    if (role !== "FARMER" && role !== "OFFICER") return;
+    if (role !== "FARMER" && role !== "OFFICER" && role !== "BUYER" && role !== "SELLER") return;
     res.json({ success: true, conversations: await getMyConversations(req.user.userId, role) });
   } catch (error) {
     handleError(res, error);

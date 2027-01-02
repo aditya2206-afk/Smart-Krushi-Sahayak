@@ -95,13 +95,21 @@ import {
   type BackendProductUnit,
 } from "@/lib/skl/products";
 import {
+  getMandiFilters,
+  getMandiLatestUpdate,
+  getMandiPrices,
+  getMandiPriceHistory,
+  mandiErrorMessage,
+  type MandiFilters,
+  type MandiLatestUpdate,
+  type MandiPrice,
+} from "@/lib/skl/mandi";
+import {
   EmptyState,
   PageHeader,
   SectionCard,
   StatCard,
   StatusBadge,
-  TrendBadge,
-  trendOf,
 } from "@/components/skl/common";
 import {
   BACKEND_ORDER_STATUSES,
@@ -125,6 +133,14 @@ import {
 import { formatLocalizedDateLabel, formatT, t } from "@/lib/skl/i18n";
 
 const SELLER = "Shree Krushi Produce";
+
+function mandiPrice(value: string | number | null): string {
+  if (value === null || value === undefined || value === "") return "—";
+  const number = Number(value);
+  return Number.isFinite(number)
+    ? `₹${number.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`
+    : "—";
+}
 const BACKEND_CATEGORY_OPTIONS: { value: BackendProductCategory; label: string }[] = [
   { value: "VEGETABLE", label: "Vegetable" },
   { value: "FRUIT", label: "Fruit" },
@@ -1302,21 +1318,118 @@ function Filter({
 /* ------------------------------------------------------------------ market prices */
 
 export function MarketPricesPage() {
+  const { lang } = useStore();
   const [q, setQ] = useState("");
-  const [cat, setCat] = useState("All");
   const [district, setDistrict] = useState("All");
   const [market, setMarket] = useState("All");
-  const [selected, setSelected] = useState(MARKET_PRICE_BOARD[0]!.product);
+  const [commodity, setCommodity] = useState("All");
+  const [variety, setVariety] = useState("All");
+  const [filters, setFilters] = useState<MandiFilters | null>(null);
+  const [latest, setLatest] = useState<MandiLatestUpdate | null>(null);
+  const [rows, setRows] = useState<MandiPrice[]>([]);
+  const [history, setHistory] = useState<MandiPrice[]>([]);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ page: 1, limit: 25, total: 0, totalPages: 0 });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
+  const dateLocale = lang === "mr" ? "mr-IN" : lang === "hi" ? "hi-IN" : "en-IN";
 
-  const rows = MARKET_PRICE_BOARD.filter(
-    (m) =>
-      m.product.toLowerCase().includes(q.toLowerCase()) &&
-      (cat === "All" || m.category === cat) &&
-      (district === "All" || m.district === district) &&
-      (market === "All" || m.market === market),
+  useEffect(() => {
+    void Promise.all([getMandiFilters(), getMandiLatestUpdate()])
+      .then(([filterData, latestData]) => {
+        setFilters(filterData);
+        setLatest(latestData);
+      })
+      .catch((caught) => {
+        setError(mandiErrorMessage(caught));
+      });
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(
+      () => {
+        void (async () => {
+          try {
+            setLoading(true);
+            setError("");
+            const params = new URLSearchParams({
+              state: "Maharashtra",
+              page: String(page),
+              limit: "25",
+              sortBy: "arrivalDate",
+            });
+            if (district !== "All") params.set("district", district);
+            if (market !== "All") params.set("market", market);
+            if (commodity !== "All") params.set("commodity", commodity);
+            if (variety !== "All") params.set("variety", variety);
+            if (q.trim()) params.set("commodity", q.trim());
+            const response = await getMandiPrices(params);
+            if (cancelled) return;
+            setRows(response.data);
+            setPagination(response.pagination);
+            setSelectedId(response.data[0]?.id ?? null);
+          } catch (caught) {
+            if (!cancelled) {
+              setRows([]);
+              setPagination({ page: 1, limit: 25, total: 0, totalPages: 0 });
+              setError(mandiErrorMessage(caught));
+            }
+          } finally {
+            if (!cancelled) setLoading(false);
+          }
+        })();
+      },
+      q.trim() ? 400 : 0,
+    );
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [district, market, commodity, variety, page, q, reloadKey]);
+
+  const selected = rows.find((row) => row.id === selectedId) ?? rows[0] ?? null;
+
+  useEffect(() => {
+    if (!selected) {
+      setHistory([]);
+      return;
+    }
+    let cancelled = false;
+    void getMandiPriceHistory(
+      selected.commodity,
+      selected.market,
+      selected.district ?? undefined,
+    )
+      .then((data) => {
+        if (!cancelled) setHistory(data);
+      })
+      .catch(() => {
+        if (!cancelled) setHistory([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selected]);
+
+  const chartData = useMemo(
+    () =>
+      history.map((row) => ({
+        date: formatLocalizedDateLabel(row.arrivalDate),
+        modal: row.modalPrice === null ? null : Number(row.modalPrice),
+      })),
+    [history],
   );
-  const districts = [...new Set(MARKET_PRICE_BOARD.map((m) => m.district))];
-  const top = [...MARKET_PRICE_BOARD].sort((a, b) => b.change - a.change)[0]!;
+  const dateLabel = (value: string | null) =>
+    value
+      ? new Date(value).toLocaleDateString(dateLocale, {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+        })
+      : t("Not available");
 
   return (
     <>
@@ -1329,59 +1442,98 @@ export function MarketPricesPage() {
         <StatCard
           icon={Store}
           label={t("Markets Tracked")}
-          value={new Set(MARKET_PRICE_BOARD.map((m) => m.market)).size}
+          value={filters?.markets.length ?? 0}
         />
         <StatCard
           icon={Leaf}
           label={t("Products Tracked")}
-          value={MARKET_PRICE_BOARD.length}
+          value={filters?.commodities.length ?? 0}
           tone="forest"
         />
         <StatCard
           icon={TrendingUp}
-          label={t("Prices Updated Today")}
-          value={MARKET_PRICE_BOARD.length}
+          label={t("Reported Records")}
+          value={pagination.total}
           tone="harvest"
         />
         <StatCard
           icon={IndianRupee}
-          label={t("Highest Price Increase")}
-          value={`${t(top.product)} +${top.change}%`}
+          label={t("Latest Reporting Date")}
+          value={
+            latest?.latestMaharashtraReportingDate
+              ? dateLabel(latest.latestMaharashtraReportingDate)
+              : t("Not available")
+          }
           tone="forest"
         />
       </div>
 
       <Card className="mt-4 gap-0 p-4">
-        <div className="grid gap-3 lg:grid-cols-[1fr_auto_auto_auto]">
+        <div className="grid gap-3 lg:grid-cols-[1fr_auto_auto_auto_auto]">
           <div className="relative">
             <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setPage(1);
+              }}
               placeholder={t("Search crop or vegetable...")}
               className="pl-9"
             />
           </div>
           <Filter
-            label={t("Category")}
-            value={cat}
-            onChange={setCat}
-            options={["All", "Vegetable", "Fruit", "Grain", "Pulse", "Commercial Crop", "Other"]}
-          />
-          <Filter
             label={t("District")}
             value={district}
-            onChange={setDistrict}
-            options={["All", ...districts]}
+            onChange={(value) => {
+              setDistrict(value);
+              setPage(1);
+            }}
+            options={["All", ...(filters?.districts ?? [])]}
           />
           <Filter
             label={t("Market")}
             value={market}
-            onChange={setMarket}
-            options={["All", "Solapur Mandi", "Lasalgaon Mandi", "Nashik Mandi", "Pune Mandi"]}
+            onChange={(value) => {
+              setMarket(value);
+              setPage(1);
+            }}
+            options={["All", ...(filters?.markets ?? [])]}
+          />
+          <Filter
+            label={t("Crop")}
+            value={commodity}
+            onChange={(value) => {
+              setCommodity(value);
+              setPage(1);
+            }}
+            options={["All", ...(filters?.commodities ?? [])]}
+          />
+          <Filter
+            label={t("Variety")}
+            value={variety}
+            onChange={(value) => {
+              setVariety(value);
+              setPage(1);
+            }}
+            options={["All", ...(filters?.varieties ?? [])]}
           />
         </div>
       </Card>
+
+      {error ? (
+        <Card className="mt-4 p-5">
+          <p className="font-semibold text-destructive">{t("Mandi data unavailable")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{error}</p>
+          <Button
+            className="mt-3"
+            variant="outline"
+            onClick={() => setReloadKey((value) => value + 1)}
+          >
+            {t("Try again")}
+          </Button>
+        </Card>
+      ) : null}
 
       <div className="mt-4 grid gap-4 lg:grid-cols-3">
         <SectionCard
@@ -1389,63 +1541,113 @@ export function MarketPricesPage() {
           desc={t("Select a row to see its 7 day price trend.")}
           className="lg:col-span-2"
         >
+          {loading ? (
+            <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" /> {t("Loading mandi prices...")}
+            </div>
+          ) : rows.length === 0 ? (
+            <EmptyState
+              icon={TrendingUp}
+              title={t("No mandi price records are currently available for these filters.")}
+              desc={t("Try another district, market, crop or variety.")}
+            />
+          ) : (
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>{t("Product")}</TableHead>
-                  <TableHead>{t("Market")}</TableHead>
-                  <TableHead>{t("District")}</TableHead>
+                  <TableHead>{t("Crop / variety")}</TableHead>
+                  <TableHead>{t("Market / district")}</TableHead>
                   <TableHead>{t("Min Price")}</TableHead>
                   <TableHead>{t("Max Price")}</TableHead>
-                  <TableHead>{t("Average Price")}</TableHead>
-                  <TableHead>{t("Unit")}</TableHead>
-                  <TableHead>{t("Today's Change")}</TableHead>
-                  <TableHead>{t("Last Updated")}</TableHead>
+                  <TableHead>{t("Modal price")}</TableHead>
+                  <TableHead>{t("Reporting date")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {rows.map((m) => (
                   <TableRow
                     key={m.id}
-                    onClick={() => setSelected(m.product)}
-                    className={`cursor-pointer ${selected === m.product ? "bg-pale/60" : ""}`}
+                    onClick={() => setSelectedId(m.id)}
+                    className={`cursor-pointer ${selectedId === m.id ? "bg-pale/60" : ""}`}
                   >
-                    <TableCell className="font-medium">{t(m.product)}</TableCell>
-                    <TableCell className="text-muted-foreground">{t(m.market)}</TableCell>
-                    <TableCell className="text-muted-foreground">{t(m.district)}</TableCell>
-                    <TableCell>{inr(m.min)}</TableCell>
-                    <TableCell>{inr(m.max)}</TableCell>
-                    <TableCell className="font-semibold text-forest">{inr(m.avg)}</TableCell>
-                    <TableCell>{t(m.unit)}</TableCell>
-                    <TableCell>
-                      <TrendBadge trend={trendOf(m.change)} change={m.change} />
+                    <TableCell className="font-medium">
+                      {t(m.commodity)}
+                      {m.variety ? (
+                        <span className="block text-xs text-muted-foreground">{t(m.variety)}</span>
+                      ) : null}
                     </TableCell>
-                    <TableCell className="text-muted-foreground">{formatLocalizedDateLabel(m.updated)}</TableCell>
+                    <TableCell>
+                      {t(m.market)}
+                      <span className="block text-xs text-muted-foreground">
+                        {m.district ? t(m.district) : t("District unavailable")}
+                      </span>
+                    </TableCell>
+                    <TableCell>{mandiPrice(m.minPrice)}</TableCell>
+                    <TableCell>{mandiPrice(m.maxPrice)}</TableCell>
+                    <TableCell className="font-semibold text-forest">
+                      {mandiPrice(m.modalPrice)}
+                    </TableCell>
+                    <TableCell>
+                      {dateLabel(m.arrivalDate)}
+                      <span className="block text-xs text-muted-foreground">
+                        {m.unit ? t(m.unit) : t("Unit not specified")}
+                      </span>
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
           </div>
+          )}
+          {pagination.totalPages > 1 ? (
+            <div className="flex items-center justify-between border-t p-4 text-sm">
+              <span>
+                {t("Page")} {pagination.page} {t("out of")} {pagination.totalPages}
+              </span>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={page <= 1}
+                  onClick={() => setPage((value) => value - 1)}
+                >
+                  {t("Previous")}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={page >= pagination.totalPages}
+                  onClick={() => setPage((value) => value + 1)}
+                >
+                  {t("Next")}
+                </Button>
+              </div>
+            </div>
+          ) : null}
         </SectionCard>
 
-        <SectionCard title={`${t("Price Trend")} — ${t(selected)}`}>
+        <SectionCard title={`${t("Price Trend")} — ${t(selected?.commodity ?? "")}`}>
           <ResponsiveContainer width="100%" height={240}>
-            <LineChart data={PRICE_HISTORY[selected] ?? []}>
+            <LineChart data={chartData}>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.06)" />
-              <XAxis dataKey="day" fontSize={12} />
+              <XAxis dataKey="date" fontSize={12} />
               <YAxis fontSize={12} domain={["auto", "auto"]} />
               <Tooltip />
               <Line
                 type="monotone"
-                dataKey="price"
+                dataKey="modal"
                 stroke="#2E7D32"
                 strokeWidth={2}
-                name={t("Average Price")}
+                name={t("Modal price")}
               />
             </LineChart>
           </ResponsiveContainer>
-          <Link to="/app/$" params={{ _splat: "seller/add-product" }} search={{ use: selected }}>
+          <Link
+            to="/app/$"
+            params={{ _splat: "seller/add-product" }}
+            search={{ use: selected?.commodity ?? "" }}
+          >
             <Button className="mt-3 w-full">{t("Use Market Price")}</Button>
           </Link>
           <p className="mt-2 text-center text-xs text-muted-foreground">
